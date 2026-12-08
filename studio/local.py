@@ -6,6 +6,9 @@ and Wan 2.2, which turns one picture into a short video for effects.
 SkinTokens adds bones and skin weights to a model, and NVIDIA Kimodo makes a
 motion from words. Nothing leaves this PC.
 
+On a PC with an AMD card instead of an NVIDIA one, vulkan.py runs the models and
+pictures with trellis.cpp and stable-diffusion.cpp; the functions here hand over to it.
+
 engines.py starts the jobs; each runner here gets the job dict and a set()
 function for its progress. Python standard library only.
 """
@@ -22,6 +25,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+
+import vulkan
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.join(os.path.abspath(os.environ.get("STUDIO_DATA") or HERE), "settings.json")
@@ -128,6 +133,8 @@ def _cached(repo, files):
 
 
 def has(key):
+    if vulkan.active():  # an AMD card: the Vulkan engines, whatever ComfyUI parts are on disk
+        return vulkan.has(key)
     if key == "skintokens":
         return os.path.exists(_rig_python()) and all(os.path.exists(_p("SkinTokens", *w.split("/"))) for w in SKIN_WEIGHTS)
     if key == "kimodo":
@@ -162,20 +169,30 @@ def setup_running():
     return any(x["fresh"] and x["state"] not in ("done", "failed", "error") for x in setup_progress() or [])
 
 
+def setup_parts():
+    """What can be downloaded on this PC: the ComfyUI parts, or on an AMD card the Vulkan ones."""
+    return vulkan.SETUP_PARTS if vulkan.active() else SETUP_PARTS
+
+
 def start_setup(parts):
     """Starts setup_engines.py in the background (the person has seen the sizes and licences and said yes)."""
     if not CAN_INSTALL:
         raise ValueError(gpu_note() + " Nothing was downloaded.")
-    parts = [p for p in dict.fromkeys(str(x).lower().strip() for x in parts or []) if p in SETUP_PARTS]
+    parts = [p for p in dict.fromkeys(str(x).lower().strip() for x in parts or []) if p in setup_parts()]
     if not parts:
-        raise ValueError("Choose what to set up: " + ", ".join(SETUP_PARTS))
+        raise ValueError("Choose what to set up: " + ", ".join(setup_parts()))
+    extra = []
+    if vulkan.active():
+        if "pixal3d" in parts and "3d" not in parts and not vulkan.has("trellis"):
+            parts.insert(0, "3d")  # Pixal3D shares five files with TRELLIS.2
+        extra = ["--vulkan", "--trellis-models", vulkan.trellis_models()]
     if setup_running():
         raise ValueError("A setup is already running.")
     root = engines_dir()
     os.makedirs(root, exist_ok=True)
     flags = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if WIN else 0
     with open(os.path.join(root, "setup.log"), "ab") as log:
-        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "setup_engines.py"), "--dir", root, "--parts", ",".join(parts)],
+        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "setup_engines.py"), "--dir", root, "--parts", ",".join(parts)] + extra,
                          cwd=root, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
     return {"started": parts, "dir": root}
 
@@ -246,9 +263,12 @@ def other_card():
 
 
 def gpu_note():
-    """In plain words, why the free engines will not run on this PC; None when an NVIDIA card answers."""
+    """In plain words, why the free engines will not run on this PC (or, on an AMD card, which do); None when an NVIDIA
+    card answers."""
     if gpu():
         return None
+    if vulkan.active():
+        return vulkan.note()
     card = other_card()
     if card and card["kind"] == "mac":
         mac = f"This is a Mac ({card['name']})" if card["name"] else "This is a Mac"
@@ -266,11 +286,12 @@ def gpu_note():
 
 
 def status():
+    vk = vulkan.status()
     return {
         "dir": engines_dir(),
-        "parts": SETUP_PARTS,
-        "comfy_gb": COMFY_GB,
-        "comfy": {"installed": os.path.exists(_comfy_python()), "running": comfy_running()},
+        "parts": setup_parts(),
+        "comfy_gb": 0 if vk else COMFY_GB,  # the Vulkan engines do not need ComfyUI
+        "comfy": None if vk else {"installed": os.path.exists(_comfy_python()), "running": comfy_running()},
         **{k: {"installed": has(k), "name": NAMES[k]} for k in ("pixal3d", "trellis", "views", "video", "pictures", "skintokens", "kimodo", "llama")},
         "setup": setup_progress(),
         "gpu": gpu(),
@@ -278,6 +299,7 @@ def status():
         "gpu_note": gpu_note(),
         "system": SYSTEM,
         "can_install": CAN_INSTALL,
+        "vulkan": vk,
     }
 
 
@@ -618,6 +640,8 @@ def _int(v, default):
 
 def generate(job, a, inbox, set_):
     """One picture (or several views of one thing) in, a textured GLB out."""
+    if vulkan.active():
+        return vulkan.generate(job, a, inbox, set_)
     engine = a.get("engine") or "pixal3d"
     name = str(a.get("name") or "model")
     views = a.get("views") if isinstance(a.get("views"), dict) else {}
@@ -662,8 +686,14 @@ def generate(job, a, inbox, set_):
             "views": list(views) if use_views else None, "seed": seed, "texture": tex, "faces": faces}
 
 
+def _not_on_amd(part):
+    if vulkan.active():
+        raise LocalError(vulkan.UNAVAILABLE[part])
+
+
 def video(job, a, inbox, set_):
     """One picture in, a short video out, for an effect flipbook (Wan 2.2 starts from the picture)."""
+    _not_on_amd("video")
     if not has("video"):
         raise LocalError("Wan 2.2 is not installed yet. Ask Claude in chat to set up the free engines.")
     image = a.get("image")
@@ -701,6 +731,7 @@ def video(job, a, inbox, set_):
 
 def rig(job, a, inbox, set_):
     """A model in, the same model with bones and skin weights out (SkinTokens)."""
+    _not_on_amd("rig")
     if not has("skintokens"):
         raise LocalError("SkinTokens is not installed yet. Ask Claude in chat to set up the free engines.")
     src = a.get("path")
@@ -975,6 +1006,8 @@ def run(fn, job, a, inbox, set_):
 
 def picture(job, a, inbox, set_):
     """Words in, a picture out (FLUX.2 klein, about 10 seconds): for people without Codex or another image tool."""
+    if vulkan.active():
+        return vulkan.picture(job, a, inbox, set_)
     if not has("pictures"):
         raise LocalError("The picture maker is not installed yet. Ask Claude in chat to set it up.")
     text = str(a.get("prompt") or "").strip()[:800]
@@ -1031,6 +1064,7 @@ def _motion_name(text, name=None):
 
 def motion(job, a, inbox, set_):
     """Words in, a motion out (NVIDIA Kimodo): a .bvh for the character on screen, up to 10 seconds."""
+    _not_on_amd("motion")
     if not has("kimodo"):
         raise LocalError("Kimodo is not set up yet. Set it up in the Animate tab (a free download), or ask Claude in chat.")
     if not has("llama"):

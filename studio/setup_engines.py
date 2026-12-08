@@ -3,6 +3,7 @@
 
     python setup_engines.py --list                          what each part is, its size and licence
     python setup_engines.py --dir C:/3DStudio --parts 3d,video
+    python setup_engines.py --vulkan --dir C:/3DStudio --parts 3d,pixal3d,pictures   (AMD cards)
 
 Every file comes from its official page (a GitHub release or a Hugging Face model
 page) and is checked against the size and SHA-256 that page publishes. A download
@@ -22,6 +23,7 @@ import sys
 import threading
 import time
 import urllib.request
+import zipfile
 
 COMFY_TAG = "v0.47.0"  # the ComfyUI release this studio was tested with
 COMFY_ASSET = "ComfyUI_windows_portable_nvidia.7z"
@@ -63,6 +65,37 @@ PARTS = {
             ("Comfy-Org/Wan-2.2", "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "text_encoders"),
             ("Comfy-Org/Wan-2.2", "split_files/vae/wan2.2_vae.safetensors", "vae"),
         ],
+    },
+}
+
+# On AMD cards (--vulkan): trellis.cpp and stable-diffusion.cpp, which run the same models on Vulkan, with GGUF weights.
+# Each release is the one this studio was tested with; vulkan.py names the files it needs.
+TRELLIS_RELEASE = ("pwilkin/trellis.cpp", "v0.8.1", "trellis-vulkan-windows-x64.zip", "trellis.cpp")
+SD_RELEASE = ("leejet/stable-diffusion.cpp", "master-1206-baf0da0", "sd-master-baf0da0-bin-win-vulkan-x64.zip", "sd.cpp/bin")
+TRELLIS_GGUF = ["dinov3.gguf", "birefnet.gguf", "ss_dec.gguf", "shape_dec.gguf", "tex_dec.gguf",
+                "ss_flow.gguf", "shape_flow_512.gguf", "shape_flow_1024.gguf", "tex_flow_512.gguf", "tex_flow_1024.gguf"]
+SHARED_GGUF = TRELLIS_GGUF[:5]  # the same bytes for TRELLIS.2 and Pixal3D, so Pixal3D needs them beside its own files
+VULKAN_PARTS = {
+    "3d": {
+        "title": "3D models: TRELLIS.2 on trellis.cpp (Vulkan)",
+        "licence": "MIT; its picture reader, Meta DINOv3: DINOv3 License",
+        "release": TRELLIS_RELEASE,
+        "files": [("ilintar/trellis2-gguf", f, "trellis.cpp/models") for f in TRELLIS_GGUF],
+    },
+    "pixal3d": {
+        "title": "Pixal3D for trellis.cpp (one picture; adds five files to the 3D models)",
+        "licence": "MIT",
+        "shared": True,
+        "files": [("vegax87/Pixal3D", f"pixal3d_{f}.gguf", "trellis.cpp/models")
+                  for f in ("naf", "ss_flow", "shape_flow_512", "shape_flow_1024", "tex_flow_1024")],
+    },
+    "pictures": {
+        "title": "Picture maker: FLUX.2 klein 4B on stable-diffusion.cpp (Vulkan)",
+        "licence": "Apache-2.0 (stable-diffusion.cpp: MIT)",
+        "release": SD_RELEASE,
+        "files": [("leejet/FLUX.2-klein-4B-GGUF", "flux-2-klein-4b-Q4_0.gguf", "sd.cpp/models"),
+                  ("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf", "sd.cpp/models"),
+                  ("Comfy-Org/Flux-2-Klein-4B", "split_files/vae/flux2-vae.safetensors", "sd.cpp/models")],
     },
 }
 
@@ -206,6 +239,51 @@ def write_model_paths(root):
     lines = ["3dstudio:", f"    base_path: {base}"] + [f"    {d}: {d}/" for d in folders]
     with open(os.path.join(root, "extra_model_paths.yaml"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
+
+
+# ---------------------------------------------------------------- Vulkan programs (AMD cards)
+def release_job(root, release):
+    """(name, url, dest, size, sha256) for a GitHub release's zip, or None when its program is unpacked already."""
+    repo, tag, asset_name, folder = release
+    exe = "trellis-server.exe" if repo.endswith("trellis.cpp") else "sd-cli.exe"
+    if any(os.path.exists(os.path.join(root, folder, sub, exe)) for sub in ("", "release", "bin")):
+        set_file(asset_name, state="done", done=1, total=1)
+        return None
+    rel = get_json(f"https://api.github.com/repos/{repo}/releases/tags/{tag}")
+    asset = next(a for a in rel["assets"] if a["name"] == asset_name)
+    digest = asset.get("digest") or ""
+    sha = digest.split(":", 1)[1] if digest.startswith("sha256:") else None
+    return (asset_name, asset["browser_download_url"], os.path.join(root, "downloads", asset_name), asset["size"], sha)
+
+
+def unpack_release(root, release):
+    _, _, asset_name, folder = release
+    archive = os.path.join(root, "downloads", asset_name)
+    if not os.path.exists(archive):
+        return  # unpacked before
+    set_file(asset_name, state="unpacking")
+    say(f"Unpacking {asset_name}...")
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(os.path.join(root, *folder.split("/")))
+    os.remove(archive)
+    set_file(asset_name, state="done")
+
+
+def copy_shared(root, source):
+    """Pixal3D reads the five shared files from its own folder. When TRELLIS.2 lives in a trellis.cpp the person had
+    already, they are copied from there (about 3.5 GB of disk): the studio never writes into a folder it did not make."""
+    dest = os.path.join(root, "trellis.cpp", "models")
+    if not source or os.path.abspath(source) == os.path.abspath(dest):
+        return
+    for f in SHARED_GGUF:
+        target = os.path.join(dest, f)
+        if os.path.exists(target) and os.path.getsize(target) == os.path.getsize(os.path.join(source, f)):
+            continue
+        set_file(f + " (copy)", state="copying", done=0, total=os.path.getsize(os.path.join(source, f)))
+        say(f"Copying {f} from {source}")
+        shutil.copyfile(os.path.join(source, f), target + ".part")
+        os.replace(target + ".part", target)
+        set_file(f + " (copy)", state="done", done=os.path.getsize(target))
 
 
 # ---------------------------------------------------------------- auto-rig (SkinTokens)
@@ -406,12 +484,14 @@ def setup_motion(root):
 
 
 # ---------------------------------------------------------------- main
-def listing():
-    for key, p in PARTS.items():
+def listing(parts=PARTS):
+    for key, p in parts.items():
         total = 0
         for repo, path, _ in p["files"]:
             total += hf_files(repo).get(path, (0, None))[0] or 0
         print(f"{key:9} {total / 1e9:6.2f} GB  {p['licence']:28} {p['title']}")
+    if parts is VULKAN_PARTS:
+        return
     print(f"{'comfyui':9} about 2.1 GB  GPL-3.0                      ComfyUI {COMFY_TAG}, the program that runs the models")
     print(f"{'rig':9} about 8.7 GB  MIT                          Auto-rig: SkinTokens 1.6 GB plus its Python packages (about 7 GB)")
     print(f"{'motion':9} about 20.5 GB NVIDIA Open Model, Llama 3       Motions from words: Kimodo 1.1 GB, LLM2Vec 0.35 GB, "
@@ -425,9 +505,13 @@ def main():
     ap.add_argument("--parts", default="3d")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--vulkan", action="store_true", help="the AMD parts: trellis.cpp and stable-diffusion.cpp")
+    ap.add_argument("--trellis-models", help="the models folder of a trellis.cpp the person already has (Pixal3D's shared files)")
     a = ap.parse_args()
     if a.list:
-        return listing()
+        return listing(VULKAN_PARTS if a.vulkan else PARTS)
+    if a.vulkan:
+        return main_vulkan(a)
     parts = [p.strip() for p in a.parts.split(",") if p.strip()]
     rig, motion = "rig" in parts, "motion" in parts  # set up by their own steps, not as files for ComfyUI
     parts = [p for p in parts if p not in ("rig", "motion")]
@@ -484,6 +568,71 @@ def main():
             setup_rig(root)
         if motion:
             setup_motion(root)
+        status["state"] = "done"
+        say("All done.")
+    except BaseException as e:
+        status["state"] = "error"
+        status["error"] = str(e)[:500]
+        say(f"Stopped: {e}")
+        raise
+    finally:
+        stop.set()
+        save_status()
+
+
+def main_vulkan(a):
+    """The AMD parts: the same download, check and status file as main(), with no ComfyUI."""
+    global status_path
+    parts = [p.strip() for p in a.parts.split(",") if p.strip()]
+    unknown = [p for p in parts if p not in VULKAN_PARTS]
+    if unknown:
+        sys.exit(f"Unknown part(s): {', '.join(unknown)}. Parts on AMD cards: {', '.join(VULKAN_PARTS)}")
+    root = os.path.abspath(a.dir)
+    os.makedirs(root, exist_ok=True)
+    status_path = os.path.join(root, "setup-status.json")
+    status["parts"] = parts
+    status["state"] = "downloading"
+    save_status()
+    own = os.path.join(root, "trellis.cpp", "models")
+    source = a.trellis_models if a.trellis_models and os.path.isdir(a.trellis_models) else own
+    jobs, releases, pages = [], [], {}
+    for p in parts:
+        part = VULKAN_PARTS[p]
+        if part.get("release") and not (p == "3d" and source != own):
+            rj = release_job(root, part["release"])
+            releases.append(part["release"])
+            if rj:
+                jobs.append(rj)
+        for repo, path, folder in part["files"]:
+            name = os.path.basename(path)
+            if p == "3d" and source != own and os.path.exists(os.path.join(source, name)):
+                continue  # TRELLIS.2 is in the trellis.cpp the person already has
+            if repo not in pages:
+                pages[repo] = hf_files(repo)
+            size, sha = pages[repo].get(path, (None, None))
+            if size is None:
+                raise SystemExit(f"{repo}/{path} is no longer on its page.")
+            jobs.append((name, f"https://huggingface.co/{repo}/resolve/main/{path}", os.path.join(root, *folder.split("/"), name), size, sha))
+    for name, _, _, size, _ in jobs:
+        set_file(name, state="waiting", done=0, total=size)
+    say(f"{len(jobs)} files, {sum(j[3] or 0 for j in jobs) / 1e9:.2f} GB, into {root}")
+    stop = threading.Event()
+
+    def ticker():
+        while not stop.wait(1.0):
+            save_status()
+
+    threading.Thread(target=ticker, daemon=True).start()
+    try:
+        with cf.ThreadPoolExecutor(max_workers=max(1, a.workers)) as ex:
+            futures = {ex.submit(fetch, *j): j[0] for j in jobs}
+            for fu in cf.as_completed(futures):
+                fu.result()
+                say(f"done: {futures[fu]}")
+        for r in releases:
+            unpack_release(root, r)
+        if "pixal3d" in parts:
+            copy_shared(root, source)
         status["state"] = "done"
         say("All done.")
     except BaseException as e:

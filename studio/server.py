@@ -589,8 +589,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, **save_public_settings(self.read_json())})
             if path == "/api/engine/setup":
                 return self.send_json(200, {"ok": True, **engines.local.start_setup(self.read_json().get("parts") or [])})
+            if path == "/api/engine/trellis-dir":  # a trellis.cpp the person already has (AMD cards)
+                return self.send_json(200, {"ok": True, **engines.local.vulkan.set_trellis_dir(self.read_json().get("dir"))})
             if path == "/api/shutdown":
                 engines.local.stop_comfy()
+                engines.local.vulkan.stop_server()
                 threading.Timer(0.3, self.server.shutdown).start()
                 return self.send_json(200, {"ok": True, "stopping": True})
             if path == "/api/open-window":

@@ -644,7 +644,8 @@ function studioMain() {
     return { started: true };
   }
   // One picture or several views: Pixal3D uses all views, TRELLIS.2 only the front.
-  function localKey(job) { return ui.engine === 'pixal3d' && job.views && Object.keys(job.views).length > 1 ? 'views' : ui.engine; }
+  // On an AMD card trellis.cpp takes the front picture only, so no four-view engine is needed there.
+  function localKey(job) { return ui.engine === 'pixal3d' && job.views && Object.keys(job.views).length > 1 && !(local() && local().vulkan) ? 'views' : ui.engine; }
   function doAuto(approved, anims) {
     const job = currentJob();
     if (ui.engine === 'tripo' || ui.rigEngine === 'tripo') tripoReady();

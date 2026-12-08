@@ -590,6 +590,8 @@ function studioMain() {
   }
   function needLocal(key, what) {
     if (localOk(key)) return;
+    const amd = local() && local().vulkan;
+    if (amd && amd.unavailable && amd.unavailable[PART_OF[key]]) throw new Error(amd.unavailable[PART_OF[key]]);
     if (setupRun()) throw new Error(`${what} is still being set up. Progress shows in the toolbox.`);
     throw new Error(`${what} is not set up yet. Set it up in the toolbox (a free download), or ask Claude in chat.`);
   }
@@ -1132,7 +1134,7 @@ function studioMain() {
       return {
         ...engineSummary(), tripo: t ? { key: !!t.key, prices: t.prices, animations: t.presets } : null,
         downloads: parts, comfyui_download_gb: l.comfy && !l.comfy.installed ? l.comfy_gb : 0, folder: l.dir || null,
-        graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo makes models and bones on any computer.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo makes models and bones on any PC.` : undefined,
+        graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo makes models and bones on any computer.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.vulkan ? `${l.vulkan.card.name}, ${Math.round(l.vulkan.card.mb / 1024)} GB, AMD (Vulkan). ${l.gpu_note} Engines here: trellis and pixal3d (one picture only; about ${l.vulkan.minutes['512']} minutes at draft and ${l.vulkan.minutes['1024']} at standard on an 8 GB card) and flux, through trellis.cpp and stable-diffusion.cpp. For bones and animations use Mixamo. A trellis.cpp the person already has: engine_setup {trellis_dir}.` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo makes models and bones on any PC.` : undefined,
         note: l.can_install === false ? "The free engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer. Models and bones come from the person's own files, from Mixamo (a free website), or from Tripo, the paid cloud choice with the person's own key; never type a key yourself. Animations, creature motions, effect sheets from presets and exports all work here." : "Free engines run on this PC: pixal3d (one picture, or several views of one thing), trellis (one picture), skintokens (bones), wan (effect videos), kimodo (motions from words; it needs llama too). Tripo is the paid cloud choice with the person's own key; never type a key yourself. A free engine that is not set up needs engine_setup, and only after the person said yes to its size and licence.",
       };
     },
@@ -1160,13 +1162,20 @@ function studioMain() {
       const l = local();
       if (!l) throw new Error('The studio server could not read the engines.');
       if (l.can_install === false) throw new Error(`${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Nothing can be downloaded on this computer: tell the person, and offer Tripo (paid) or their own model files instead.`);
+      if (a.trellis_dir) { // AMD cards: a trellis.cpp the person already has, used in place (no download)
+        const r = await fetch('/api/engine/trellis-dir', { method: 'POST', headers: { 'X-Studio': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ dir: String(a.trellis_dir) }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'That folder could not be used.');
+        await refreshEngines();
+        return j;
+      }
       const parts = [...new Set((Array.isArray(a.parts) ? a.parts : [a.parts]).map(x => String(x || '').toLowerCase()))].filter(k => l.parts[k]);
       if (!parts.length) throw new Error('parts: any of ' + Object.keys(l.parts).join(', '));
       const comfy = l.comfy && !l.comfy.installed && parts.some(k => !NO_COMFY.includes(k));
       const gb = parts.reduce((n, k) => n + l.parts[k].gb, 0) + (comfy ? l.comfy_gb : 0);
       const what = parts.map(k => `${l.parts[k].title} (${l.parts[k].gb} GB, ${l.parts[k].licence})`).join('; ');
       const gated = parts.includes('motion') ? ' Llama 3 is gated: the person asks for access on its Hugging Face page and signs in on this PC themselves (hf auth login); never ask for or type their token.' : '';
-      const card = l.gpu === null ? ` ${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and these engines need one.'} Tell the person when you ask.`
+      const card = l.vulkan ? ` ${l.gpu_note}` : l.gpu === null ? ` ${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and these engines need one.'} Tell the person when you ask.`
         : l.gpu && parts.includes('rig') && l.gpu.mb < 15000 ? ` This PC's graphics card has ${Math.round(l.gpu.mb / 1024)} GB, and bones need 16 GB or more: tell the person when you ask.` : '';
       // Words for Claude, who asks the person in the chat: not shown as a message in the window.
       if (a.approved !== true) throw Object.assign(new Error(`This downloads about ${gb.toFixed(1)} GB into ${l.dir}: ${what}${comfy ? `, plus ComfyUI (${l.comfy_gb} GB, GPL-3.0) to run them` : ''}. Ask the person first; on a yes, call again with approved: true.${gated}${card}`), { quiet: true });

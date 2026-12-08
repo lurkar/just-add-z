@@ -273,6 +273,7 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
 
   function modelTab() {
     const s = state, m = s.v.model;
+    const amd = localInfo() && localInfo().vulkan; // an AMD card: the Vulkan engines (studio/vulkan.py)
     // The picture tips sit right under the picture boxes, so they are read before a picture is picked.
     const slots = (s.source === 'four'
       ? `<div class="slots">${slot('front', 'Front')}${slot('back', 'Back')}${slot('left', 'Left')}${slot('right', 'Right')}</div>`
@@ -285,12 +286,18 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     if (demo) out += demoIntro();
     if (tripo) {
       make = tripoBox() + (tk ? `<button class="go" data-a="generate-tripo"${busy}>Generate 3D model · about ${usd(pr.generate)}</button>` + autoButton(busy) : '');
+    } else if (isLocal(s.engine) && amd) {
+      // AMD cards: trellis.cpp on Vulkan. One picture, a fixed triangle count, and a long wait on an 8 GB card.
+      const min = amd.minutes || {};
+      make = `<label class="l">Detail</label>${seg([['draft', 'Draft', `512 grid, about 150,000 triangles, 1K texture${s.engine === 'pixal3d' ? ' (Pixal3D: shape only, no colours)' : ''}`], ['standard', 'Standard', '1024 grid, about 300,000 triangles, 2K texture'], ['high', 'High', '1024 grid, about 300,000 triangles, 4K texture']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
+        <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}
+        <div class="note">${s.source === 'four' ? 'On this AMD card only the front picture is used. ' : ''}${s.engine === 'pixal3d' && s.quality === 'draft' ? 'Pixal3D at Draft makes the shape only, without colours. ' : ''}Runs on your AMD graphics card through Vulkan, so nothing leaves this PC. Slow: about ${min['512'] || 30} minutes at Draft and ${min['1024'] || 50} at Standard on an 8 GB card. Reduce polygons below makes it lighter.</div>`;
     } else if (isLocal(s.engine)) {
       make = `<label class="l">Detail</label>${seg([['draft', 'Draft', 'About 60,000 triangles, 1K textures'], ['standard', 'Standard', 'About 200,000 triangles, 2K textures'], ['high', 'High', 'About 500,000 triangles, 4K textures']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
         <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}
         <div class="note">${s.source === 'four' && s.engine === 'trellis' ? 'TRELLIS.2 uses only the front picture; Pixal3D uses all the views. ' : ''}Runs on your graphics card, so nothing leaves this PC. About a minute; the first one after a restart takes longer.</div>`;
     } else {
-      make = setupBox('3d');
+      make = setupBox(amd && s.engine === 'pixal3d' ? 'pixal3d' : '3d');
     }
     out += sec('Make a model from pictures',
       seg([['one', 'One picture'], ['four', 'Four views']], s.source, v => `data-a="source" data-v="${v}"`) + slots + picMaker() +
@@ -337,14 +344,22 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     if (l.can_install === false) {
       return `<div class="note care" style="margin-top:0">${icon('alert', 12)}${esc(l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.')}${['3d', 'rig'].includes(part) ? ' Tripo (cloud, paid) works on any computer.' : ''}</div>`;
     }
-    const p = l.parts[part];
+    const amd = l.vulkan;
+    if (amd && !l.parts[part]) { // bones, motions from words and effect videos need CUDA
+      return `<div class="note care">${icon('alert', 12)}${esc((amd.unavailable || {})[part] || 'This is not available on AMD graphics cards yet.')}</div>`;
+    }
+    // On AMD, Pixal3D adds five files to TRELLIS.2's set, so without that set both come down together.
+    const parts = amd && part === 'pixal3d' && !isLocal('trellis') ? ['3d', 'pixal3d'] : [part];
+    const p = parts.length > 1 ? { title: parts.map(k => l.parts[k].title).join(' and '), gb: +parts.reduce((t, k) => t + l.parts[k].gb, 0).toFixed(1), licence: l.parts[part].licence } : l.parts[part];
     const comfy = l.comfy && !l.comfy.installed && !['rig', 'motion'].includes(part);
     const gb = p.gb + (comfy ? l.comfy_gb : 0);
     const failed = (l.setup || []).find(x => ['failed', 'error'].includes(x.state) && (x.parts || []).includes(part));
     const card = { rig: ' with 16 GB or more', motion: ' (Llama 3 uses about 17 GB of it, or runs on the processor when it has less)' }[part] || '';
     // The card as nvidia-smi names it; null when there is none (a server from before this check sends no such key).
     // gpu_note then says which card the PC has instead (AMD, Intel, or an NVIDIA one without its driver).
-    const noCard = l.gpu === null
+    const noCard = amd
+      ? `<div class="note">${esc(l.gpu_note || '')}</div>`
+      : l.gpu === null
       ? `<div class="note care">${icon('alert', 12)}${esc(l.gpu_note || 'No NVIDIA graphics card was found on this PC, and this engine needs one.')}${['3d', 'rig'].includes(part) ? ' Tripo (cloud, paid) works on any PC.' : ''}</div>`
       : l.gpu && part === 'rig' && l.gpu.mb < 15000
         ? `<div class="note care">${icon('alert', 12)}This PC's graphics card has ${Math.round(l.gpu.mb / 1024)} GB, and bones need 16 GB or more. Tripo (cloud, paid) works on any PC.</div>`
@@ -352,8 +367,8 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     return `<div class="note care">${icon('alert', 12)}Not on this PC yet: a free ${gb.toFixed(1)} GB download.</div>${noCard}
       <div class="kv tall"><span>${esc(p.title)}</span><b>${p.gb} GB · ${esc(p.licence)}</b></div>
       ${comfy ? `<div class="kv tall"><span>ComfyUI, which runs it</span><b>${l.comfy_gb} GB · GPL-3.0</b></div>` : ''}
-      <button class="go" data-a="engine-setup" data-v="${part}">Download and set up · ${gb.toFixed(1)} GB</button>
-      <div class="note">From GitHub and Hugging Face, checked after the download, into ${esc(l.dir)}. Needs an NVIDIA graphics card${card}.${failed && failed.error ? ' The last try stopped: ' + esc(failed.error) : ''}</div>`;
+      <button class="go" data-a="engine-setup" data-v="${parts.join(',')}">Download and set up · ${gb.toFixed(1)} GB</button>
+      <div class="note">From GitHub and Hugging Face, checked after the download, into ${esc(l.dir)}. ${amd ? `Runs on this PC's AMD card through Vulkan.${part === '3d' ? ' Already have trellis.cpp? Ask Claude in chat to use its folder instead.' : ''}` : `Needs an NVIDIA graphics card${card}.`}${failed && failed.error ? ' The last try stopped: ' + esc(failed.error) : ''}</div>`;
   }
 
   // Kimodo: words in, a motion for this character out. Set up in two steps, because Llama 3 needs the person's Hugging Face access.

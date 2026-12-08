@@ -21,8 +21,9 @@ Say this in your own words, short:
   effect sheets and exports. Cubi, a starter robot, is there to try things on.
 - Making a model from a picture, bones, or a motion from words needs an AI engine. There are two
   kinds, and they can use both:
-  - **Free engines on their PC.** Large downloads, and they need an NVIDIA graphics card. They do
-    not run on AMD or Intel cards.
+  - **Free engines on their PC.** Large downloads, and they need an NVIDIA graphics card. On an AMD
+    card, models from one picture and pictures from words run too, more slowly (see "AMD cards"
+    below). They do not run on Intel cards.
   - **Tripo, a paid cloud service.** Works on any PC. Costs credits per step.
 
 ## The short way: they type /3d
@@ -33,7 +34,7 @@ talk it through with you, use "Going through the questions in the chat" below.
 
 | Question | What it decides | What to say when they ask you |
 | --- | --- | --- |
-| **Engines** (local AI) | Which free engines to download: models and bones, motions from words, effect videos, pictures from words. | Check their PC first (next section). "None" is a fine answer: everything else still works. On a PC with an AMD or Intel card this question is not asked: the Tripo question opens with why. |
+| **Engines** (local AI) | Which free engines to download: models and bones, motions from words, effect videos, pictures from words. | Check their PC first (next section). "None" is a fine answer: everything else still works. On an AMD card it offers the AMD engines instead; on an Intel card it is not asked, and the Tripo question opens with why. |
 | **Download** | A yes or no to the total size, after they saw each licence. | It runs in the background. They can keep working. |
 | **Tripo** | No Tripo, Tripo's connector, or an API key in the studio. | See "Tripo, two ways" below. |
 | **Exports** | Whether finished exports are also copied into a folder of theirs, such as a game's models folder. | Off unless they pick one. Nothing of theirs is ever overwritten. |
@@ -55,7 +56,8 @@ Then recommend:
 | --- | --- |
 | NVIDIA card with 16 GB or more | Start with "Models and bones" (about 32 GB with ComfyUI, which runs them). Add motions from words (20.5 GB) when they want to describe a motion instead of picking one on Mixamo. |
 | NVIDIA card with less than 16 GB | Bones (SkinTokens) need 16 GB or more, so do not promise them. Say plainly that you do not know whether the model engines fit their card, and that the sure routes are Mixamo for bones (a free website) and Tripo for models. |
-| AMD or Intel card (Radeon, Arc, a laptop's built-in graphics), or no card found | The free engines will not run: they are built on CUDA, which only NVIDIA cards have. Say so plainly and do not start a download, even if they ask to try: it is tens of GB that cannot run. The studio itself works on any card: opening files, Mixamo animations, creature motions, effect sheets, exports. For AI models and bones, Tripo; Mixamo adds bones and animations for free. |
+| AMD card (Radeon) where `graphics_card` says AMD (Vulkan) | See "AMD cards" below. |
+| AMD card where `graphics_card` does not mention Vulkan, Intel card (Arc, a laptop's built-in graphics), or no card found | The free engines will not run: they are built on CUDA, which only NVIDIA cards have. Say so plainly and do not start a download, even if they ask to try: it is tens of GB that cannot run. The studio itself works on any card: opening files, Mixamo animations, creature motions, effect sheets, exports. For AI models and bones, Tripo; Mixamo adds bones and animations for free. |
 | An NVIDIA card whose driver "does not answer" | The card is there, but NVIDIA's driver is missing or broken. They install it from nvidia.com/drivers and restart the PC; then `/3d setup` offers the engines. |
 | Little free disk | One part at a time. A part can be added later from the studio's toolbox or by asking you. |
 
@@ -91,7 +93,8 @@ Use this when the person asks you to set things up, or when a tool answer says t
 were not answered. Ask one thing at a time, in plain words, and do what they answer:
 
 1. **Engines.** Tell them what `engine_status` found, recommend from the table above, and ask
-   which parts they want. Parts: `3d` (models), `rig` (bones), `motion`, `video`, `pictures`.
+   which parts they want. Parts: `3d` (models), `rig` (bones), `motion`, `video`, `pictures`. On an
+   AMD card: `3d`, `pixal3d` and `pictures` (`engine_status` lists what this PC offers).
 2. **The download.** Call `engine_setup {parts: [...]}` without `approved`. It answers with the
    total size, each licence, the folder, and a warning if the card is missing or too small. Put
    all of that in front of the person. Only on their yes, call it again with `approved: true`.
@@ -102,6 +105,24 @@ were not answered. Ask one thing at a time, in plain words, and do what they ans
 
 The answer to a download or a paid step is theirs each time. An earlier yes does not cover the
 next one.
+
+## AMD cards
+
+When `engine_status` says the card is AMD with Vulkan, the studio runs what already has a Vulkan
+version: TRELLIS.2 and Pixal3D in trellis.cpp (models from one picture) and FLUX.2 klein in
+stable-diffusion.cpp (pictures from words). Say plainly what that means:
+
+- It is slow: a model takes about 30 minutes at Draft and 50 at Standard on an 8 GB card, with the
+  graphics card busy. One picture only, no four views. Pixal3D at Draft has no colours.
+- Parts: `3d` (trellis.cpp and TRELLIS.2, 16.4 GB), `pixal3d` (11 GB more, needs `3d`),
+  `pictures` (5.3 GB). Ask with `engine_setup` as for any download.
+- If they already have trellis.cpp, ask for its folder (the one with `trellis-server.exe`, or the
+  folder above it, with a `models` folder of the TRELLIS.2 GGUF files) and call
+  `engine_setup {trellis_dir: "<folder>"}`. Nothing downloads; the studio uses it in place and never
+  writes into it.
+- Bones, motions from words and effect videos do not run on AMD yet. For bones and animations,
+  Mixamo: the Rig tab's Mixamo choice explains the upload, and a rigged FBX dropped on the studio
+  comes back in. `suggest` offers Mixamo animations that fit. Tripo also works on any PC.
 
 ## Tripo, two ways
 

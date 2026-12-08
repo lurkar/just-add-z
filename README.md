@@ -51,7 +51,8 @@ Three buttons above the 3D view show what a model is made of. **Edges** draws th
 - Chrome or Microsoft Edge: the studio opens in an app window of one of them.
 - The studio itself runs on any graphics card: NVIDIA, AMD or Intel.
 - For the free engines: an NVIDIA graphics card and disk space, about 86 GB for all of them or less for the parts you pick. Bones need 16 GB of graphics memory or more. Llama 3, which reads the words for motions, uses about 17 GB of it, or runs slower on the processor when there is less.
-- An AMD or Intel card, or no big graphics card? The free engines do not run on those. Tripo makes models and bones in the cloud, for a fee, and everything else in the studio works.
+- An AMD card? Models from one picture (TRELLIS.2 or Pixal3D) and pictures from words run on it through Vulkan, more slowly: see [AMD graphics cards](#amd-graphics-cards). Bones, motions from words and effect videos do not run on AMD yet.
+- An Intel card, or no big graphics card? The free engines do not run on those. Tripo makes models and bones in the cloud, for a fee, and everything else in the studio works.
 - **A Mac (beta).** The studio itself runs on macOS: your own model files, Mixamo animations, creature motions, the motion check, effect sheets from the presets and exports. The free engines do not run on a Mac, because they need a Windows PC with an NVIDIA card, so the studio does not offer them there and downloads nothing. Tripo, for a fee, makes models and bones. Use Chrome or Edge: in Safari the studio opens, but on the test Mac it often could not save pictures or exports. The Mac version is new. It is tested on a cloud Mac with an Apple chip, in Chrome, but not yet by people on their own Macs: please [open an issue](https://github.com/lurkar/just-add-z/issues) if something breaks.
 
 ## Install
@@ -70,7 +71,7 @@ Then start a new chat and type `/3d`.
 
 Installing downloads only the plugin itself, about 10 MB. The studio works at once: it opens your files, fits Mixamo animations, makes effect sheets and exports, and a starter robot, Cubi, is there to try things on. The AI engines are a separate choice, and the first `/3d` asks you about them, in about a minute. Nothing downloads and nothing is paid for without your yes.
 
-1. **Local AI (free engines).** Which to download to your PC: models and bones, motions from words, effect videos, pictures from words. The question names your graphics card and warns you if it is too small for bones. "None" is a fine answer. On a PC with an AMD or Intel card these downloads are not offered, and you are told why.
+1. **Local AI (free engines).** Which to download to your PC: models and bones, motions from words, effect videos, pictures from words. The question names your graphics card and warns you if it is too small for bones. "None" is a fine answer. On a PC with an AMD card it offers the engines that run there through Vulkan; on an Intel card no downloads are offered, and you are told why.
 2. **The download.** The total size and each engine's licence, then a yes or no. It runs in the background while you keep working.
 3. **Tripo (paid, optional).** Not at all, through Tripo's connector, or with an API key. See [Tripo, two ways](#tripo-two-ways).
 4. **Exports.** Whether finished exports should also be copied into a folder of yours, such as your game's models folder. Off unless you pick one.
@@ -86,7 +87,8 @@ Not sure what to answer? Ask Claude: "help me set up Just Add Z". The plugin com
 | --- | --- |
 | NVIDIA card with 16 GB of memory or more | "Models and bones" (about 32 GB). Add motions from words later if you want them. |
 | NVIDIA card with less than 16 GB | Bones will not run on it. Use Mixamo (a free website) for bones and animations, and Tripo for models if the model engines do not fit your card. |
-| AMD or Intel card, or no separate graphics card | The free engines do not run on it, so the setup does not offer them. Tripo makes models and bones in the cloud, Mixamo adds bones and animations for free, and the rest of the studio works as it is. |
+| AMD card | "3D models" (16.4 GB), with Pixal3D (11 GB more) if you want a second model maker, and "Pictures from words" (5.3 GB). Already have trellis.cpp? Type its folder instead, and nothing downloads. Mixamo (a free website) for bones and animations. |
+| Intel card, or no separate graphics card | The free engines do not run on it, so the setup does not offer them. Tripo makes models and bones in the cloud, Mixamo adds bones and animations for free, and the rest of the studio works as it is. |
 | NVIDIA card, but the setup says its driver does not answer | Install NVIDIA's driver from [nvidia.com/drivers](https://www.nvidia.com/drivers), restart the PC, then type `/3d setup`. |
 
 These are the careful answers. What each engine used in a test on an 8, 12, 16 and 24 GB card is in [What runs on which graphics card](#what-runs-on-which-graphics-card).
@@ -155,10 +157,27 @@ Or just ask Claude to do something in the studio.
 The plugin is free and open source (MIT), and so are the engines that run on your PC. Tripo is a paid service and is optional. Claude Code itself runs on your own Claude plan.
 
 **Do I need a powerful PC?**
-Only for the free engines: they need an NVIDIA graphics card, and bones need one with 16 GB of memory or more. Without such a card the studio still does everything that is not AI, and Tripo can do the AI part in the cloud.
+Only for the free engines: they need an NVIDIA graphics card (models and pictures also run, more slowly, on an AMD one), and bones need one with 16 GB of memory or more. Without such a card the studio still does everything that is not AI, and Tripo can do the AI part in the cloud.
 
 **I have an AMD or Intel graphics card. Does it work?**
-The studio does: opening and viewing models, Mixamo animations, creature motions, effect sheets and exports run on any card. The free AI engines do not: they are built on CUDA, which only NVIDIA cards have. The setup sees your card, tells you so, and does not offer those downloads. For AI models and bones, use Tripo, which runs in the cloud.
+The studio does: opening and viewing models, Mixamo animations, creature motions, effect sheets and exports run on any card. On an AMD card, models from one picture and pictures from words also run, through Vulkan: see [AMD graphics cards](#amd-graphics-cards). The other free AI engines are built on CUDA, which only NVIDIA cards have, so they do not run on AMD or Intel. The setup sees your card and offers only what runs on it. For bones, use Mixamo (free) or Tripo, which runs in the cloud.
+
+### AMD graphics cards
+
+On an AMD card the studio runs the free engines that already have a Vulkan version, the graphics programming interface AMD cards have:
+
+| What | Engine on AMD | Speed on an RX 6600 (8 GB) |
+| --- | --- | --- |
+| Models from one picture | TRELLIS.2 or Pixal3D in [trellis.cpp](https://github.com/pwilkin/trellis.cpp) | Draft about 30 minutes, Standard about 50 |
+| Pictures from words | FLUX.2 klein 4B in [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | about a minute |
+| Bones and animations | Mixamo, a free website: upload the model, download the FBX, drop it in | |
+
+- Only one picture is used: four views are an NVIDIA feature for now.
+- Pixal3D has no texture model at Draft, so a Draft Pixal3D model has no colours. Standard and High have them.
+- A model keeps about 150,000 triangles at Draft and 300,000 at Standard and High; Reduce polygons in the Model tab makes it lighter.
+- Not available on AMD yet: SkinTokens (bones), Kimodo (motions from words) and Wan 2.2 (effect videos). They need PyTorch on CUDA, and AMD's PyTorch for Windows does not support most Radeon cards.
+- Already have trellis.cpp? Tell the setup its folder (or ask Claude), and the studio uses it in place. Pixal3D then goes into the studio's own engines folder, with a copy of the five files it shares with TRELLIS.2 (3.5 GB of disk).
+- Tested on one AMD Radeon RX 6600 (8 GB) on Windows. Other AMD cards should work if their driver has Vulkan, but have not been tried.
 
 **How much disk space does it take?**
 The plugin itself is under 10 MB. The engines are your choice: bones are 8.7 GB, each other part is 16 to 21 GB, and all of them together are about 86 GB.
@@ -217,11 +236,12 @@ A T-pose is not needed. Show one character standing, facing the front, with the 
 
 - **Engines:** `C:\3DStudio`. Set the `STUDIO_ENGINES_DIR` environment variable to use another folder.
 - **Your files** (dropped pictures and models, exports, the studio's settings and your Tripo key): the data folder Claude Code keeps for this plugin, which survives updates. Finished exports are also copied into your own folder if you chose one.
+- On an AMD card: trellis.cpp and stable-diffusion.cpp in the engines folder (`trellis.cpp` and `sd.cpp`), or a trellis.cpp folder of yours. trellis-server listens on this PC only (`127.0.0.1:8190`) while it makes a model, and stops after 15 minutes without use.
 - The studio's server listens on this PC only (`127.0.0.1:8765`). It goes online only to download the engines you chose (from GitHub, Hugging Face, PyTorch and PyPI) and, if you use Tripo, to reach Tripo with your key.
 
 ## Engines and their licences
 
-Each engine is someone else's project under its own licence. The studio downloads them from their official pages only after you say yes; none of them is included here. The licences below were read on 3 December 2026 and can change, so check the source before you use what you make commercially.
+Each engine is someone else's project under its own licence. The studio downloads them from their official pages only after you say yes; none of them is included here. The licences below were read on 3 December 2026 (the rows for AMD cards on 8 December 2026) and can change, so check the source before you use what you make commercially.
 
 | Part (download) | Engine | Licence | Source |
 | --- | --- | --- | --- |
@@ -240,6 +260,13 @@ Each engine is someone else's project under its own licence. The studio download
 | | LLM2Vec adapters | MIT | [Hugging Face](https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp) |
 | | Meta Llama 3 8B Instruct | Meta Llama 3 Community License and its acceptable use policy; gated (ask for access on its page, then sign in with `hf auth login` yourself) | [Hugging Face](https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct) |
 | Runs the engines (2.1 GB) | ComfyUI | GPL-3.0 | [GitHub](https://github.com/Comfy-Org/ComfyUI) |
+| 3D models on AMD cards (16.4 GB) | trellis.cpp (runs the models through Vulkan) | MIT | [GitHub](https://github.com/pwilkin/trellis.cpp) |
+| | TRELLIS.2 as GGUF files, with DINOv3 and BiRefNet | The page says "see the source model": TRELLIS.2 MIT; Meta DINOv3 and BiRefNet as above | [Hugging Face](https://huggingface.co/ilintar/trellis2-gguf) |
+| Pixal3D on AMD cards (11.0 GB) | Pixal3D as GGUF files, with NAF (sharpens what it reads from the picture) | MIT | [Hugging Face](https://huggingface.co/vegax87/Pixal3D), [NAF](https://github.com/valeoai/NAF) |
+| Pictures from words on AMD cards (5.3 GB) | stable-diffusion.cpp (runs the model through Vulkan) | MIT | [GitHub](https://github.com/leejet/stable-diffusion.cpp) |
+| | FLUX.2 klein 4B as a GGUF file (Q4_0) | Apache-2.0 | [Hugging Face](https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF) |
+| | Qwen3 4B as a GGUF file (Q4_K_M, reads the words) | Apache-2.0 | [Hugging Face](https://huggingface.co/unsloth/Qwen3-4B-GGUF) |
+| | FLUX.2 VAE | Apache-2.0 | [Hugging Face](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) |
 
 Motions from words are Built with Meta Llama 3.
 

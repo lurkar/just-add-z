@@ -63,10 +63,11 @@ EXPERIMENTAL = {
     "pixal3d": "Pixal3D is experimental on AMD cards: its camera estimate step (MoGe) is not ported to trellis.cpp yet, "
                "so shapes can come out rotated or split.",
 }
-# trellis.cpp simplifies a model to its face budget only while texturing it. Pixal3D has no Draft texture model, so a
-# Pixal3D Draft keeps the full decoded mesh (1,253,064 triangles for a gauntlet on 2026-12-08).
-PIXAL3D_DRAFT = ("Pixal3D at Draft makes the shape only, without colours, and keeps the full mesh (often over a million "
-                 "triangles): trellis.cpp only simplifies models it textures. Reduce polygons makes it lighter.")
+# trellis.cpp simplifies a model to its face budget only while texturing it. Pixal3D has no Draft (512) texture model,
+# so a Pixal3D Draft came out shape only with the full decoded mesh (1,253,064 triangles for a gauntlet on 2026-12-08).
+# So Pixal3D is not offered at Draft on AMD cards; Standard and High stay, still experimental.
+PIXAL3D_NO_DRAFT = ("Pixal3D has no Draft on AMD cards: trellis.cpp has no Draft texture model for it, so it came out "
+                    "without colours and with over a million triangles. Pick Standard or High, or TRELLIS.2 at Draft.")
 # Detail in the studio: geometry resolution and UV atlas (None: trellis.cpp's own, 1024 at 512 and 2048 at 1024).
 # High asks for a 4096 atlas; the atlas is baked on the processor, so it adds memory there, not on the card.
 DETAIL = {1024: (512, None), 2048: (1024, None), 4096: (1024, 4096)}
@@ -315,7 +316,7 @@ def status():
     if not c:
         return None
     return {"card": c, "device": vulkan_device(), "trellis_cpp_dir": trellis_dir(), "unavailable": UNAVAILABLE,
-            "minutes": EXPECT_MIN, "default": "trellis", "experimental": EXPERIMENTAL, "pixal3d_draft": PIXAL3D_DRAFT,
+            "minutes": EXPECT_MIN, "default": "trellis", "experimental": EXPERIMENTAL, "pixal3d_no_draft": PIXAL3D_NO_DRAFT,
             "advice": card_advice(c["mb"])}
 
 
@@ -473,6 +474,8 @@ def generate(job, a, inbox, set_):
     if not image or not os.path.isfile(image):
         raise local.LocalError("No picture to make a model from.")
     res, atlas = detail(a.get("texture"))
+    if engine == "pixal3d" and res == 512:
+        raise local.LocalError(PIXAL3D_NO_DRAFT)
     seed = local._int(a.get("seed"), 0) or random.randint(1, 2 ** 31 - 1)
     ensure_server(job, set_, engine, atlas)
     body, ctype = _multipart({"seed": seed, "resolution": res, "model": engine}, image)
@@ -531,14 +534,11 @@ def generate(job, a, inbox, set_):
     notes = []
     if len([v for v in views.values() if v]) > 1:
         notes.append("On AMD cards trellis.cpp uses only the front picture.")
-    shape_only = engine == "pixal3d" and res == 512
-    if shape_only:
-        notes.append(PIXAL3D_DRAFT)
     advice = card_advice((amd_card() or {}).get("mb"))
     if res > 512 and advice:
         notes.append(advice)
     return {"path": path, "file": os.path.basename(path), "engine": engine, "views": None, "seed": seed,
-            "texture": None if shape_only else atlas or (1024 if res == 512 else 2048), "faces": glb_faces(path),
+            "texture": atlas or (1024 if res == 512 else 2048), "faces": glb_faces(path),
             "resolution": res, "seconds": round(time.time() - start), "note": " ".join(notes) or None}
 
 

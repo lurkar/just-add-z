@@ -117,9 +117,10 @@ stable-diffusion.cpp (pictures from words). Say plainly what that means:
 - TRELLIS.2 (`trellis`) is the model engine to use there, and the studio's default on AMD.
   Pixal3D is experimental on AMD: its camera estimate step (MoGe) is not ported to trellis.cpp
   yet, so shapes can come out rotated or split. Offer it only as a second try, and say so.
-- Pixal3D at Draft makes the shape only, without colours, and keeps the full mesh (often over a
-  million triangles), because trellis.cpp only simplifies models it textures. Reduce polygons
-  makes it lighter.
+- Pixal3D has no Draft on AMD: trellis.cpp has no Draft texture model for it, so a Draft came out
+  without colours and with over a million triangles. The studio offers Pixal3D at Standard and High
+  only there (also untested on AMD hardware so far), and `set_engine` refuses Pixal3D with Draft.
+  For a quick first try on AMD, use TRELLIS.2 at Draft.
 - Card size: tested on 8 GB. With 6 to 8 GB, recommend Draft only (6 GB is borderline). Under 6 GB
   the engines are not recommended; say so before any download. `graphics_card` gives the size.
 - If an AMD card shows no Vulkan driver, the engines are not offered: they install the latest AMD

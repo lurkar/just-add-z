@@ -295,11 +295,13 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     } else if (isLocal(s.engine) && amd) {
       // AMD cards: trellis.cpp on Vulkan. One picture, trellis.cpp's own triangle budget, and a long wait on an 8 GB card.
       const min = amd.minutes || {};
-      const pixDraft = s.engine === 'pixal3d' && s.quality === 'draft';
-      make = `<label class="l">Detail</label>${seg([['draft', 'Draft', s.engine === 'pixal3d' ? '512 grid, shape only (no colours), full mesh: often over a million triangles' : '512 grid, about 150,000 triangles, 1K texture'], ['standard', 'Standard', '1024 grid, about 300,000 triangles, 2K texture'], ['high', 'High', '1024 grid, about 300,000 triangles, 4K texture']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
+      // Pixal3D has no Draft on AMD (studio/vulkan.py says why): only Standard and High are shown for it.
+      const pix = s.engine === 'pixal3d';
+      const details = [['draft', 'Draft', '512 grid, about 150,000 triangles, 1K texture'], ['standard', 'Standard', '1024 grid, about 300,000 triangles, 2K texture'], ['high', 'High', '1024 grid, about 300,000 triangles, 4K texture']].filter(d => !(pix && d[0] === 'draft'));
+      make = `<label class="l">Detail</label>${seg(details, pix && s.quality === 'draft' ? 'standard' : s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
         <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}
         ${amd.advice && s.quality !== 'draft' ? `<div class="note care">${icon('alert', 12)}${esc(amd.advice)}</div>` : ''}
-        <div class="note">${s.source === 'four' ? 'On this AMD card only the front picture is used. ' : ''}${pixDraft ? esc(amd.pixal3d_draft || '') + ' ' : ''}Runs on your AMD graphics card through Vulkan, so nothing leaves this PC. Slow: about ${min['512'] || 30} minutes at Draft and ${min['1024'] || 45} at Standard on an 8 GB card.${pixDraft ? '' : ' Reduce polygons below makes it lighter.'}</div>`;
+        <div class="note">${s.source === 'four' ? 'On this AMD card only the front picture is used. ' : ''}${pix ? 'Pixal3D has no Draft on AMD cards. ' : ''}Runs on your AMD graphics card through Vulkan, so nothing leaves this PC. Slow: about ${min['512'] || 30} minutes at Draft and ${min['1024'] || 45} at Standard on an 8 GB card. Reduce polygons below makes it lighter.</div>`;
     } else if (isLocal(s.engine)) {
       make = `<label class="l">Detail</label>${seg([['draft', 'Draft', 'About 60,000 triangles, 1K textures'], ['standard', 'Standard', 'About 200,000 triangles, 2K textures'], ['high', 'High', 'About 500,000 triangles, 4K textures']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
         <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}

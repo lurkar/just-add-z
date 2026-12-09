@@ -79,6 +79,15 @@ class Choice(unittest.TestCase):
         self.assertEqual(vulkan.detail(4096), (1024, 4096))  # high
         self.assertEqual(vulkan.detail(None), (1024, None))
 
+    def test_pixal3d_is_not_run_at_draft_on_amd(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(vulkan, "has", return_value=True),                 mock.patch.object(vulkan, "ensure_server") as start:
+            pic = os.path.join(d, "front.png")
+            open(pic, "wb").close()
+            with self.assertRaises(local.LocalError) as e:
+                vulkan.generate({"id": "x"}, {"engine": "pixal3d", "images": [pic], "texture": 1024}, d, lambda **kw: None)
+            self.assertEqual(str(e.exception), vulkan.PIXAL3D_NO_DRAFT)
+            start.assert_not_called()  # refused before trellis-server starts
+
     def test_the_stage_is_read_from_the_server_log(self):
         self.assertEqual(vulkan._stage("[1/6] preprocess\n...\n[3/6] shape"), (3, 6))
         self.assertIsNone(vulkan._stage("starting"))

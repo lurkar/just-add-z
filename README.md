@@ -175,7 +175,7 @@ On an AMD card the studio runs the free engines that already have a Vulkan versi
 
 - Only one picture is used: four views are an NVIDIA feature for now.
 - TRELLIS.2 is the default on AMD. Pixal3D shows as "Pixal3D (experimental on AMD)": its camera estimate step (MoGe) is not ported to trellis.cpp yet, so shapes can come out rotated or split. In our test (a gauntlet) the Pixal3D Draft came out on its side and in two pieces; TRELLIS.2 kept the shape and the finger gaps at every Detail.
-- trellis.cpp simplifies a model to about 150,000 triangles at Draft and 300,000 at Standard and High while it textures it. Pixal3D has no texture model at Draft, so a Pixal3D Draft has no colours and keeps the full mesh (1,253,064 triangles for the gauntlet). The studio reports the real count of every model. Reduce polygons in the Model tab makes it lighter.
+- trellis.cpp simplifies a model to about 150,000 triangles at Draft and 300,000 at Standard and High while it textures it. Pixal3D has no texture model at Draft: in our test a Pixal3D Draft had no colours and kept the full mesh (1,253,064 triangles for the gauntlet), so on AMD the studio offers Pixal3D at Standard and High only. The studio reports the real count of every model. Reduce polygons in the Model tab makes it lighter.
 
 Measured on the RX 6600, one gauntlet picture, each run through the studio:
 
@@ -184,7 +184,7 @@ Measured on the RX 6600, one gauntlet picture, each run through the studio:
 | TRELLIS.2 Draft (512) | 31 min 35 s | 5.7 GB | 144,400 |
 | TRELLIS.2 Standard (1024, 2K texture) | 45 min 16 s | 4.6 GB | 288,070 |
 | TRELLIS.2 High (1024, 4K texture) | 49 min 35 s | 4.7 GB | 280,024 |
-| Pixal3D Draft (512, shape only) | 26 min 43 s | 4.6 GB | 1,253,064 |
+| Pixal3D Draft (512, shape only; no longer offered) | 26 min 43 s | 4.6 GB | 1,253,064 |
 
 trellis.cpp itself used 2.5 to 2.8 GB of graphics memory in each run; the rest was Windows and the screen.
 - Not available on AMD yet: SkinTokens (bones), Kimodo (motions from words) and Wan 2.2 (effect videos). They need PyTorch on CUDA, and AMD's PyTorch for Windows does not support most Radeon cards.

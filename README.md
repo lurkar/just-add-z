@@ -116,22 +116,23 @@ The second opens your browser, where you sign in to Tripo and allow access. Eith
 
 How much graphics memory each free engine used, measured on 8 December 2026. Each cell says whether the engine ran, how long one run took (loading the engine included) and the most graphics memory it held.
 
-| Step and engine | 8 GB card | 12 GB card | 16 GB card | 24 GB card |
-| --- | --- | --- | --- | --- |
-| 3D model, Pixal3D, one picture | ran: 33 s, 6.0 GB | ran: 33 s, 9.9 GB | ran: 46 s, 12.1 GB | ran: 29 to 32 s, 10.0 to 12.1 GB |
-| 3D model, Pixal3D, four views | ran: 47 s, 6.1 GB | ran: 64 s, 10.0 GB | ran: 75 s, 11.9 GB | ran: 42 s, 9.8 to 11.8 GB |
-| 3D model, Pixal3D, draft detail | ran: 39 s, 6.1 GB | ran: 24 s, 10.1 GB | ran: 81 s, 12.4 GB | ran: 24 s, 10.0 to 11.4 GB |
-| 3D model, TRELLIS.2, one picture | ran: 80 s, 6.2 GB | ran: 33 s, 10.1 GB | ran: 81 s, 11.2 GB | ran: 30 s, 9.3 to 11.2 GB |
-| Bones, SkinTokens | ran: 66 s, 4.6 GB | ran: 66 s, 4.9 GB | ran: 93 s, 4.6 GB | ran: 71 to 99 s, 4.5 to 4.6 GB |
-| Motion from words, Kimodo | ran: 25 s, 1.7 GB (Llama 3 on the processor) | ran: 26 s, 1.8 GB (Llama 3 on the processor) | ran: 57 s, 1.7 GB (Llama 3 on the processor) | ran: 35 to 43 s, 15.8 GB (Llama 3 on the card)<br>or 25 s, 1.7 GB (Llama 3 on the processor) |
-| Effect video, Wan 2.2, 704 px, 49 frames | ran: 45 s, 6.1 GB, plus 7.1 GB in PC memory | ran: 35 s, 10.0 GB, plus 2.3 GB in PC memory | ran: 48 s, 14.0 GB | ran: 32 to 33 s, 19.6 to 20.9 GB |
-| Effect video, Wan 2.2, 480 px, 33 frames | ran: 41 s, 6.2 GB, plus 3.5 GB in PC memory | ran: 27 s, 10.2 GB, plus 0.6 GB in PC memory | ran: 90 s, 14.2 GB | ran: 12 s, 19.6 to 20.5 GB |
-| Picture maker, FLUX.2 klein | untested | untested | untested | untested |
+| Step and engine | 8 GB card | 12 GB card | 16 GB card | 24 GB card | RX 6600, 8 GB (AMD, Vulkan) |
+| --- | --- | --- | --- | --- | --- |
+| 3D model, Pixal3D, one picture | ran: 33 s, 6.0 GB | ran: 33 s, 9.9 GB | ran: 46 s, 12.1 GB | ran: 29 to 32 s, 10.0 to 12.1 GB | untested |
+| 3D model, Pixal3D, four views | ran: 47 s, 6.1 GB | ran: 64 s, 10.0 GB | ran: 75 s, 11.9 GB | ran: 42 s, 9.8 to 11.8 GB | not on AMD: the front picture is used |
+| 3D model, Pixal3D, draft detail | ran: 39 s, 6.1 GB | ran: 24 s, 10.1 GB | ran: 81 s, 12.4 GB | ran: 24 s, 10.0 to 11.4 GB | ran: 26 min 43 s, 2.7 GB, shape only (no longer offered on AMD) |
+| 3D model, TRELLIS.2, one picture | ran: 80 s, 6.2 GB | ran: 33 s, 10.1 GB | ran: 81 s, 11.2 GB | ran: 30 s, 9.3 to 11.2 GB | ran: 45 min 16 s, 2.7 GB |
+| Bones, SkinTokens | ran: 66 s, 4.6 GB | ran: 66 s, 4.9 GB | ran: 93 s, 4.6 GB | ran: 71 to 99 s, 4.5 to 4.6 GB | not on AMD (needs CUDA) |
+| Motion from words, Kimodo | ran: 25 s, 1.7 GB (Llama 3 on the processor) | ran: 26 s, 1.8 GB (Llama 3 on the processor) | ran: 57 s, 1.7 GB (Llama 3 on the processor) | ran: 35 to 43 s, 15.8 GB (Llama 3 on the card)<br>or 25 s, 1.7 GB (Llama 3 on the processor) | not on AMD (needs CUDA) |
+| Effect video, Wan 2.2, 704 px, 49 frames | ran: 45 s, 6.1 GB, plus 7.1 GB in PC memory | ran: 35 s, 10.0 GB, plus 2.3 GB in PC memory | ran: 48 s, 14.0 GB | ran: 32 to 33 s, 19.6 to 20.9 GB | not on AMD (needs CUDA) |
+| Effect video, Wan 2.2, 480 px, 33 frames | ran: 41 s, 6.2 GB, plus 3.5 GB in PC memory | ran: 27 s, 10.2 GB, plus 0.6 GB in PC memory | ran: 90 s, 14.2 GB | ran: 12 s, 19.6 to 20.5 GB | not on AMD (needs CUDA) |
+| Picture maker, FLUX.2 klein | untested | untested | untested | untested | ran: 1 min 54 s, 4.2 GB (4B, 1024 x 1024) |
 
 How to read it:
 
 - **The test PC.** NVIDIA RTX 4090 (24 GB), Intel Core i7-13700K, 64 GB of memory, Windows 11. One character picture, one walk of 5 seconds and one effect video, at the studio's own settings. The 24 GB column was measured twice; where the two runs differ, it shows both. Times change from run to run, so read them as rough.
 - **The 8, 12 and 16 GB columns are a stand-in, not real cards.** A second program filled the 4090's memory until only as much was free as such a card has beside Windows (its size minus 1.5 GB). A real small card can behave differently, and it often sits in a PC with less memory. Nobody has confirmed these columns on a real card yet.
+- **The RX 6600 column is a real AMD card**, measured on 8 and 9 December 2026: RX 6600 (8 GB), Windows 10. On AMD the studio runs other builds of the engines, through Vulkan: [trellis.cpp](https://github.com/pwilkin/trellis.cpp) for models and [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) with the 4B model for pictures. So its times are not comparable with the other columns. One gauntlet picture, one run each, through the studio. The memory is what the engine held; Windows and the screen held about 2 to 3 GB more. TRELLIS.2 at draft detail took 31 min 35 s (2.5 GB) and at high detail 49 min 35 s (2.8 GB). See [AMD graphics cards](#amd-graphics-cards).
 - **An engine takes what is free.** ComfyUI, which runs the model and video engines, keeps more on the card when there is room and moves parts into the PC's memory when there is not. So the 24 GB numbers are not what an engine needs: the 8 GB column shows the same run with about 6 GB.
 - **"plus … in PC memory".** The card was full, and Windows let the engine use the PC's own memory as well (Windows calls it shared GPU memory). It works, and it is slower. The PC needs that much memory free. On a PC with 16 GB of memory this is untested.
 - **Motions from words.** Llama 3 goes on the card when about 19 GB of it is free. With less, the studio runs Llama 3 on the processor by itself, and the card then holds under 2 GB. How much of the PC's memory that takes was not measured.

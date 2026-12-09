@@ -168,16 +168,18 @@ On an AMD card the studio runs the free engines that already have a Vulkan versi
 
 | What | Engine on AMD | Speed on an RX 6600 (8 GB) |
 | --- | --- | --- |
-| Models from one picture | TRELLIS.2 or Pixal3D in [trellis.cpp](https://github.com/pwilkin/trellis.cpp) | Draft about 30 minutes, Standard about 50 |
-| Pictures from words | FLUX.2 klein 4B in [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | about a minute |
+| Models from one picture | TRELLIS.2 or Pixal3D in [trellis.cpp](https://github.com/pwilkin/trellis.cpp) | Draft about 30 minutes (TRELLIS.2 32, Pixal3D 27), Standard about 50 |
+| Pictures from words | FLUX.2 klein 4B in [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | about 2 minutes at 1024 by 1024 |
 | Bones and animations | Mixamo, a free website: upload the model, download the FBX, drop it in | |
 
 - Only one picture is used: four views are an NVIDIA feature for now.
 - Pixal3D has no texture model at Draft, so a Draft Pixal3D model has no colours. Standard and High have them.
+- Start with TRELLIS.2. In our one test (a gauntlet) its Draft kept the shape and the finger gaps; the Pixal3D Draft came out on its side and in two pieces.
 - A model keeps about 150,000 triangles at Draft and 300,000 at Standard and High; Reduce polygons in the Model tab makes it lighter.
 - Not available on AMD yet: SkinTokens (bones), Kimodo (motions from words) and Wan 2.2 (effect videos). They need PyTorch on CUDA, and AMD's PyTorch for Windows does not support most Radeon cards.
 - Already have trellis.cpp? Tell the setup its folder (or ask Claude), and the studio uses it in place. Pixal3D then goes into the studio's own engines folder, with a copy of the five files it shares with TRELLIS.2 (3.5 GB of disk).
-- Tested on one AMD Radeon RX 6600 (8 GB) on Windows. Other AMD cards should work if their driver has Vulkan, but have not been tried.
+- The whole PC is slow while a model is made, and the card is busy: one engine runs at a time.
+- Tested on one AMD Radeon RX 6600 (8 GB) on Windows 10. Other AMD cards should work if their driver has Vulkan, but have not been tried.
 
 **How much disk space does it take?**
 The plugin itself is under 10 MB. The engines are your choice: bones are 8.7 GB, each other part is 16 to 21 GB, and all of them together are about 86 GB.

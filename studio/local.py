@@ -279,6 +279,8 @@ def gpu_note():
     if card and card["kind"] == "driver":
         return (f"Windows shows an NVIDIA graphics card in this PC ({card['name']}), but its driver does not answer. "
                 "The free engines need that driver: install it from nvidia.com/drivers and restart the PC.")
+    if card and card["kind"] == "amd" and not vulkan.vulkan_driver():
+        return vulkan.no_driver_note(card["name"])
     if card:
         maker = "an AMD" if card["kind"] == "amd" else "an Intel"
         return f"This PC has {maker} graphics card ({card['name']}). The free engines only run on NVIDIA cards, so they will not run on it."

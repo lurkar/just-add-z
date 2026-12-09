@@ -1,8 +1,11 @@
 """Small checks for the AMD (Vulkan) route: which card counts, which engines are offered, what Detail asks for.
 Run from the studio folder: python -m unittest tests.test_vulkan
 Nothing here starts an engine or touches the graphics card."""
+import json
 import os
+import struct
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -86,6 +89,64 @@ class Choice(unittest.TestCase):
                 with self.assertRaises(local.LocalError) as e:
                     fn({"id": "x"}, {}, ".", lambda **kw: None)
                 self.assertEqual(str(e.exception), vulkan.UNAVAILABLE[part])
+
+
+def tiny_glb(path, index_count):
+    """A GLB with only the JSON a triangle count needs (no binary chunk)."""
+    doc = json.dumps({"asset": {"version": "2.0"}, "accessors": [{"count": 4}, {"count": index_count}],
+                      "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}]}).encode()
+    doc += b" " * (-len(doc) % 4)
+    with open(path, "wb") as f:
+        f.write(b"glTF" + struct.pack("<II", 2, 20 + len(doc)) + struct.pack("<II", len(doc), 0x4E4F534A) + doc)
+
+
+class Robust(unittest.TestCase):
+    def test_the_triangle_count_is_read_from_the_glb(self):
+        with tempfile.TemporaryDirectory() as d:
+            tiny_glb(os.path.join(d, "m.glb"), 3 * 1253064)
+            self.assertEqual(vulkan.glb_faces(os.path.join(d, "m.glb")), 1253064)
+            with open(os.path.join(d, "x.glb"), "wb") as f:
+                f.write(b"not a model")
+            self.assertIsNone(vulkan.glb_faces(os.path.join(d, "x.glb")))
+
+    def test_an_engine_that_stops_gets_one_plain_line(self):
+        oom = "ggml_vulkan: Device memory allocation of size 1073741824 failed.\nggml_vulkan: vk::Device::allocateMemory: ErrorOutOfDeviceMemory"
+        self.assertIn("ran out of graphics memory", vulkan.why_failed("trellis.cpp", oom, 3221226505))
+        self.assertIn("driver stopped responding", vulkan.why_failed("trellis.cpp", "ggml_vulkan: device lost on compute"))
+        self.assertIn("no Vulkan graphics card", vulkan.why_failed("trellis.cpp", "[trellis] no usable GPU backend found and --require-gpu is set"))
+        self.assertIn(".dll", vulkan.why_failed("trellis.cpp", "", -1073741515))  # 0xC0000135
+        self.assertEqual(vulkan.why_failed("sd-cli", "plain log", 0xC0000005), "sd-cli stopped unexpectedly (exit code 0xc0000005).")
+        for line in (vulkan.why_failed("trellis.cpp", oom), vulkan.why_failed("trellis.cpp", "", None, "HTTP 500\nTraceback ...")):
+            self.assertNotIn("\n", line)
+
+    def test_cards_under_8_gb_are_told_what_to_expect(self):
+        self.assertIsNone(vulkan.card_advice(8176))
+        self.assertIsNone(vulkan.card_advice(0))  # unknown
+        self.assertIn("Draft only is recommended (6 GB is borderline)", vulkan.card_advice(6144))
+        self.assertIn("not recommended", vulkan.card_advice(4096))
+
+    def test_an_amd_card_without_a_vulkan_driver_says_what_to_install(self):
+        vulkan._seen.clear()
+        with mock.patch.object(local, "gpu", return_value=None), mock.patch.object(vulkan, "vulkan_driver", return_value=False), \
+                mock.patch.object(local, "other_card", return_value={"name": "AMD Radeon RX 6600", "kind": "amd"}):
+            note = local.gpu_note()
+        vulkan._seen.clear()
+        self.assertIn("no Vulkan driver was found", note)
+        self.assertIn("Adrenalin", note)
+
+    def test_a_chosen_trellis_folder_that_lost_files_says_which(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("No trellis-server", vulkan.folder_problem(d))
+            os.makedirs(os.path.join(d, "release"))
+            open(os.path.join(d, "release", "trellis-server.exe" if vulkan.WIN else "trellis-server"), "w").close()
+            os.makedirs(os.path.join(d, "models"))
+            problem = vulkan.folder_problem(d)
+            self.assertIn("is missing dinov3.gguf, birefnet.gguf, ss_dec.gguf and 7 more", problem)
+            with mock.patch.object(vulkan, "_settings", return_value={"trellis_cpp_dir": d}):
+                self.assertIn("incomplete", vulkan.setup_problem("trellis"))
+            with self.assertRaises(ValueError):
+                vulkan.set_trellis_dir(d)
+        self.assertIn("not there any more", vulkan.folder_problem(os.path.join(d, "gone")))
 
 
 if __name__ == "__main__":

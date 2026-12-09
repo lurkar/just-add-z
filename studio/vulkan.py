@@ -16,6 +16,7 @@ import json
 import os
 import random
 import re
+import struct
 import subprocess
 import tempfile
 import threading
@@ -57,6 +58,15 @@ UNAVAILABLE = {
     "video": "Effect videos (Wan 2.2) are not available on AMD cards yet: they run in ComfyUI on CUDA, and a Vulkan route is not "
              "wired in yet. The effect sheets work on any card.",
 }
+# TRELLIS.2 is the model engine on AMD cards; Pixal3D is offered as experimental, for this reason.
+EXPERIMENTAL = {
+    "pixal3d": "Pixal3D is experimental on AMD cards: its camera estimate step (MoGe) is not ported to trellis.cpp yet, "
+               "so shapes can come out rotated or split.",
+}
+# trellis.cpp simplifies a model to its face budget only while texturing it. Pixal3D has no Draft texture model, so a
+# Pixal3D Draft keeps the full decoded mesh (1,253,064 triangles for a gauntlet on 2026-12-08).
+PIXAL3D_DRAFT = ("Pixal3D at Draft makes the shape only, without colours, and keeps the full mesh (often over a million "
+                 "triangles): trellis.cpp only simplifies models it textures. Reduce polygons makes it lighter.")
 # Detail in the studio: geometry resolution and UV atlas (None: trellis.cpp's own, 1024 at 512 and 2048 at 1024).
 # High asks for a 4096 atlas; the atlas is baked on the processor, so it adds memory there, not on the card.
 DETAIL = {1024: (512, None), 2048: (1024, None), 4096: (1024, 4096)}
@@ -135,10 +145,62 @@ def active():
     return amd_card() is not None
 
 
+def card_advice(mb):
+    """One plain line for a card with less than the 8 GB the engines were tested on; None for 8 GB or more, or unknown."""
+    if not mb or mb >= 7600:
+        return None
+    gb = round(mb / 1024)
+    if mb >= 5600:
+        return (f"This card has {gb} GB, less than the 8 GB these engines were tested on: Draft only is recommended"
+                f"{' (6 GB is borderline)' if gb <= 6 else ''}.")
+    return (f"This card has {gb} GB: under 6 GB the free engines are not recommended, as a model will most likely run out "
+            "of graphics memory. Tripo (cloud, paid) works on any PC.")
+
+
 def note():
     c = amd_card()
+    advice = card_advice(c["mb"])
     return (f"This PC has an AMD graphics card ({c['name']}). The free 3D model and picture engines run on it through Vulkan, "
-            "more slowly than on NVIDIA; bones, motions from words and effect videos do not run on it yet.")
+            "more slowly than on NVIDIA; bones, motions from words and effect videos do not run on it yet."
+            + (" " + advice if advice else ""))
+
+
+def no_driver_note(name):
+    """An AMD card without a Vulkan driver: what to install, in one line."""
+    return (f"This PC has an AMD graphics card ({name}), but no Vulkan driver was found, so the free engines cannot use it. "
+            "Install the latest AMD Software: Adrenalin Edition driver from amd.com/support, then restart the PC.")
+
+
+# ---------------------------------------------------------------- what went wrong, in one line
+_HOST_OOM = re.compile(r"ErrorOutOfHostMemory|ggml_vulkan: Memory allocation of size|bad_alloc", re.I)
+_CARD_OOM = re.compile(r"ErrorOutOfDeviceMemory|Device memory allocation of size|out of (device|video) memory|"
+                       r"failed to allocate (tensor|repack) buffer|scheduler failed to allocate", re.I)
+_LOST = re.compile(r"ErrorDeviceLost|device lost", re.I)
+_NO_GPU = re.compile(r"no usable GPU backend|no GPU backend available|Found 0 Vulkan devices", re.I)
+_DLL_MISSING = 0xC0000135  # Windows: a .dll the program needs is not there
+
+
+def why_failed(what, log, code=None, error=None):
+    """One plain line for an engine that stopped: out of memory, the driver dropped the card, no Vulkan card, a missing
+    file or a crash. log: the end of its log; code: its exit code when it ended; error: what the request got back."""
+    log = log or ""
+    if _CARD_OOM.search(log):
+        return (f"{what} ran out of graphics memory. Close other programs that use the graphics card (games, Blender, "
+                "video), or pick Draft, and try again.")
+    if _HOST_OOM.search(log):
+        return f"{what} ran out of the PC's memory. Close other programs and try again, or pick Draft."
+    if _LOST.search(log):
+        return (f"The graphics driver stopped responding while {what} was working. Restart the studio and try again; if "
+                "it happens again, update the AMD driver or pick Draft.")
+    if _NO_GPU.search(log):
+        return (f"{what} found no Vulkan graphics card. Update the AMD graphics driver (AMD Software: Adrenalin Edition) "
+                "and restart the PC.")
+    if code is not None and code & 0xFFFFFFFF == _DLL_MISSING:
+        return f"{what} could not start: a .dll file next to it is missing. Unpack its folder again."
+    if code not in (None, 0):
+        return f"{what} stopped unexpectedly (exit code {code if 0 <= code < 256 else hex(code & 0xFFFFFFFF)})."
+    first = (str(error or "").strip().splitlines() or [""])[0][:200]
+    return f"{what} could not finish{': ' + first if first else ''}."
 
 
 # ---------------------------------------------------------------- where things are
@@ -208,14 +270,35 @@ def has(key):
     return False  # four views, bones, motions and effect videos do not run on AMD yet
 
 
+def folder_problem(folder):
+    """What a trellis.cpp folder lacks for TRELLIS.2, in one line, or None when it has it all."""
+    if not os.path.isdir(folder):
+        return f"The folder {folder} is not there any more."
+    if not _exe(folder, "trellis-server.exe" if WIN else "trellis-server"):
+        return f"No trellis-server.exe in {folder} (or its release or bin folder)."
+    missing = [f for f in TRELLIS_FILES if not os.path.isfile(os.path.join(folder, "models", f))]
+    if missing:
+        more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+        return f"{os.path.join(folder, 'models')} is missing {', '.join(missing[:3])}{more}."
+    return None
+
+
+def setup_problem(engine):
+    """Why an engine is not ready, in one line (a chosen trellis.cpp folder that lost files says which)."""
+    chosen = _settings().get("trellis_cpp_dir")
+    problem = folder_problem(trellis_dir()) if chosen else None
+    if problem:
+        return f"The trellis.cpp folder the studio uses is incomplete: {problem} Put the files back, or ask Claude in chat to use another folder."
+    what = "Pixal3D" if engine == "pixal3d" else "TRELLIS.2 (trellis.cpp)"
+    return f"{what} is not set up yet. Set it up in the Model tab (a free download), or ask Claude in chat."
+
+
 def set_trellis_dir(folder):
     """Uses a trellis.cpp the person already has (the folder with trellis-server.exe, or its parent, and models\\)."""
     folder = os.path.abspath(str(folder or "").strip().strip('"'))
-    if not _exe(folder, "trellis-server.exe" if WIN else "trellis-server"):
-        raise ValueError(f"No trellis-server.exe in {folder} (or its release or bin folder).")
-    missing = [f for f in TRELLIS_FILES if not os.path.isfile(os.path.join(folder, "models", f))]
-    if missing:
-        raise ValueError(f"{folder}\\models is missing {', '.join(missing)}.")
+    problem = folder_problem(folder)
+    if problem:
+        raise ValueError(problem)
     d = _settings()
     d["trellis_cpp_dir"] = folder
     tmp = local.SETTINGS + ".tmp"
@@ -232,7 +315,8 @@ def status():
     if not c:
         return None
     return {"card": c, "device": vulkan_device(), "trellis_cpp_dir": trellis_dir(), "unavailable": UNAVAILABLE,
-            "minutes": EXPECT_MIN}
+            "minutes": EXPECT_MIN, "default": "trellis", "experimental": EXPERIMENTAL, "pixal3d_draft": PIXAL3D_DRAFT,
+            "advice": card_advice(c["mb"])}
 
 
 # ---------------------------------------------------------------- trellis-server
@@ -291,8 +375,9 @@ def ensure_server(job, set_, family, atlas):
                 raise local.LocalError("Stopped.")
             if server_up():
                 return
-            if _srv["proc"].poll() is not None:
-                raise local.LocalError("trellis.cpp stopped while starting:\n" + local._log_tail(_log()))
+            code = _srv["proc"].poll()
+            if code is not None:
+                raise local.LocalError(why_failed("trellis.cpp", local._log_tail(_log(), 40), code) + " Its log: " + _log())
             time.sleep(1)
         stop_server()
         raise local.LocalError("trellis.cpp did not start within 2 minutes. Its log: " + _log())
@@ -307,6 +392,16 @@ def _idle_watch(me):
         if not local._gpu.locked() and time.time() - local._last_use["t"] > local.IDLE_STOP:
             stop_server()
             return
+
+
+def _log_since(start, most=6000):
+    """The end of the trellis-server log written since byte start (this request only), at most the last most bytes."""
+    try:
+        with open(_log(), "rb") as f:
+            f.seek(max(start, os.path.getsize(_log()) - most))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def _multipart(fields, image):
@@ -338,15 +433,40 @@ def detail(texture):
     return DETAIL[1024 if tex <= 1024 else 2048 if tex <= 2048 else 4096]
 
 
+def glb_faces(path):
+    """The triangle count of a GLB, read from its glTF JSON (index counts, else vertex counts); None if it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+            if len(head) < 20 or head[:4] != b"glTF":
+                return None
+            size, kind = struct.unpack("<II", head[12:20])
+            if kind != 0x4E4F534A:  # the first chunk of a GLB is its JSON
+                return None
+            doc = json.loads(f.read(size).decode("utf-8"))
+        accessors = doc.get("accessors") or []
+        total = 0
+        for mesh in doc.get("meshes") or []:
+            for prim in mesh.get("primitives") or []:
+                i = prim.get("indices")
+                if i is None:
+                    i = (prim.get("attributes") or {}).get("POSITION")
+                n = int(accessors[i]["count"])
+                mode = prim.get("mode", 4)
+                total += n // 3 if mode == 4 else max(0, n - 2) if mode in (5, 6) else 0  # lists, strips, fans
+        return total
+    except (OSError, ValueError, KeyError, IndexError, TypeError, struct.error):
+        return None
+
+
 def generate(job, a, inbox, set_):
     """One picture in, a textured GLB out, with TRELLIS.2 or Pixal3D in trellis.cpp."""
-    engine = a.get("engine") or "pixal3d"
+    engine = a.get("engine") or "trellis"
     if engine not in ("pixal3d", "trellis"):
         raise local.LocalError(f"No model engine '{engine}' on AMD cards.")
     name = str(a.get("name") or "model")
     if not has(engine):
-        what = "Pixal3D" if engine == "pixal3d" else "TRELLIS.2 (trellis.cpp)"
-        raise local.LocalError(f"{what} is not set up yet. Set it up in the Model tab (a free download), or ask Claude in chat.")
+        raise local.LocalError(setup_problem(engine))
     views = a.get("views") if isinstance(a.get("views"), dict) else {}
     images = a.get("images") or ([views.get("front") or next(iter(v for v in views.values() if v), None)] if views else [])
     image = images[0] if images else None
@@ -373,18 +493,16 @@ def generate(job, a, inbox, set_):
 
     t = threading.Thread(target=post, daemon=True)
     t.start()
+    proc = _srv.get("proc")
     start, expect = time.time(), EXPECT_MIN.get(res, 50) * 60
     while t.is_alive():
         if job.get("cancel"):
             stop_server()  # the only way to stop a request it is working on; it starts again for the next job
             raise local.LocalError("Stopped.")
+        if proc is not None and proc.poll() is not None:
+            break  # trellis-server ended mid-model (a crash, or out of memory): say why below, without waiting
         el = time.time() - start
-        try:
-            with open(_log(), "rb") as f:
-                f.seek(max(log_start, os.path.getsize(_log()) - 6000))
-                tail = f.read().decode("utf-8", "replace")
-        except OSError:
-            tail = ""
+        tail = _log_since(log_start)
         st = _stage(tail)
         frac = 1 - pow(2.71828, -2.3 * el / expect)  # 90% at the usual time, then creeps; never claims the end
         stage = f", stage {st[0]} of {st[1]}" if st else ""
@@ -395,8 +513,11 @@ def generate(job, a, inbox, set_):
              progress=round(5 + 90 * frac))
         time.sleep(2)
     if "glb" not in got or got["glb"][:4] != b"glTF":
-        why = got.get("error") or "it sent no model back"
-        raise local.LocalError(f"trellis.cpp could not make this model: {why}\n" + local._log_tail(_log(), 6))
+        code = proc.poll() if proc is not None else None
+        if code is not None:
+            _srv["proc"], _srv["key"] = None, None  # it ended: the next job starts a fresh one
+        why = why_failed("trellis.cpp", _log_since(log_start), code, got.get("error") or "it sent no model back")
+        raise local.LocalError(f"{why} Its log: {_log()}")
     set_(step="Bringing the model in", progress=97)
     stem = re.sub(r"[^A-Za-z0-9 _()-]+", "_", name).strip()[:80] or "model"
     os.makedirs(inbox, exist_ok=True)
@@ -410,10 +531,14 @@ def generate(job, a, inbox, set_):
     notes = []
     if len([v for v in views.values() if v]) > 1:
         notes.append("On AMD cards trellis.cpp uses only the front picture.")
-    if engine == "pixal3d" and res == 512:
-        notes.append("Pixal3D has no texture model at Draft, so this model has no colours: Standard or High gives them.")
+    shape_only = engine == "pixal3d" and res == 512
+    if shape_only:
+        notes.append(PIXAL3D_DRAFT)
+    advice = card_advice((amd_card() or {}).get("mb"))
+    if res > 512 and advice:
+        notes.append(advice)
     return {"path": path, "file": os.path.basename(path), "engine": engine, "views": None, "seed": seed,
-            "texture": atlas or (1024 if res == 512 else 2048), "faces": 150000 if res == 512 else 300000,
+            "texture": None if shape_only else atlas or (1024 if res == 512 else 2048), "faces": glb_faces(path),
             "resolution": res, "seconds": round(time.time() - start), "note": " ".join(notes) or None}
 
 
@@ -466,5 +591,6 @@ def picture(job, a, inbox, set_):
                 set_(step=f"Loading FLUX.2 klein ({int(el // 60)}:{int(el % 60):02d})", progress=round(4 + 34 * (1 - pow(2.71828, -el / 60))))
             time.sleep(1)
     if proc.returncode != 0 or not os.path.exists(out):
-        raise local.LocalError("stable-diffusion.cpp could not make this picture:\n" + local._log_tail(logpath, 8))
+        why = why_failed("stable-diffusion.cpp", local._log_tail(logpath, 40), proc.returncode or None, "it saved no picture")
+        raise local.LocalError(f"{why} Its log: {logpath}")
     return {"path": out, "file": os.path.basename(out), "seed": seed, "kind": kind, "seconds": round(time.time() - start)}

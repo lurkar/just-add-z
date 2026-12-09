@@ -589,7 +589,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, **save_public_settings(self.read_json())})
             if path == "/api/engine/setup":
                 return self.send_json(200, {"ok": True, **engines.local.start_setup(self.read_json().get("parts") or [])})
-            if path == "/api/engine/trellis-dir":  # a trellis.cpp the person already has (AMD cards)
+            if path == "/api/engine/trellis-dir":  # a trellis.cpp the person already has (AMD cards only)
+                if not engines.local.vulkan.active():
+                    return self.send_json(400, {"error": "A trellis.cpp folder is only used on an AMD graphics card."})
                 return self.send_json(200, {"ok": True, **engines.local.vulkan.set_trellis_dir(self.read_json().get("dir"))})
             if path == "/api/shutdown":
                 engines.local.stop_comfy()

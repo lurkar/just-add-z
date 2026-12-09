@@ -9,7 +9,7 @@ This plugin includes the code below from other projects. Each keeps its own lice
 | [meshoptimizer](https://github.com/zeux/meshoptimizer): the JavaScript decoder and simplifier | `studio/vendor/meshopt/` | MIT, Copyright (c) 2016-2026 Arseny Kapoulkine |
 | ComfyUI workflows adapted from Comfy Org's [workflow templates](https://github.com/Comfy-Org/workflow_templates) (`3d_pixal3d_trellis2_image_to_model`, `3d_pixal3d_multi_views`, `image_flux2_klein_text_to_image`, `video_wan2_2_5B_ti2v`) | `studio/workflows/` | MIT, Copyright (c) 2023-present Comfy Org |
 
-The engines (ComfyUI, Pixal3D, TRELLIS.2, SkinTokens, Wan 2.2, FLUX.2 klein, NVIDIA Kimodo, Llama 3 and the files they need) are not included: the studio downloads them from their official pages after you say yes. Their licences are listed in the [README](README.md#engines-and-their-licences).
+The engines (ComfyUI, Pixal3D, TRELLIS.2, SkinTokens, Wan 2.2, FLUX.2 klein, NVIDIA Kimodo, Llama 3, and on AMD cards trellis.cpp and stable-diffusion.cpp, with the files they need) are not included: the studio downloads them from their official pages after you say yes. Their licences are listed in the [README](README.md#engines-and-their-licences).
 
 ## three.js
 

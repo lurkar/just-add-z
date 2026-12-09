@@ -51,7 +51,7 @@ Three buttons above the 3D view show what a model is made of. **Edges** draws th
 - Chrome or Microsoft Edge: the studio opens in an app window of one of them.
 - The studio itself runs on any graphics card: NVIDIA, AMD or Intel.
 - For the free engines: an NVIDIA graphics card and disk space, about 86 GB for all of them or less for the parts you pick. Bones need 16 GB of graphics memory or more. Llama 3, which reads the words for motions, uses about 17 GB of it, or runs slower on the processor when there is less.
-- An AMD card? Models from one picture (TRELLIS.2 or Pixal3D) and pictures from words run on it through Vulkan, more slowly: see [AMD graphics cards](#amd-graphics-cards). Bones, motions from words and effect videos do not run on AMD yet.
+- An AMD card? Models from one picture (TRELLIS.2, with Pixal3D as an experimental extra) and pictures from words run on it through Vulkan, more slowly: see [AMD graphics cards](#amd-graphics-cards). Bones, motions from words and effect videos do not run on AMD yet.
 - An Intel card, or no big graphics card? The free engines do not run on those. Tripo makes models and bones in the cloud, for a fee, and everything else in the studio works.
 - **A Mac (beta).** The studio itself runs on macOS: your own model files, Mixamo animations, creature motions, the motion check, effect sheets from the presets and exports. The free engines do not run on a Mac, because they need a Windows PC with an NVIDIA card, so the studio does not offer them there and downloads nothing. Tripo, for a fee, makes models and bones. Use Chrome or Edge: in Safari the studio opens, but on the test Mac it often could not save pictures or exports. The Mac version is new. It is tested on a cloud Mac with an Apple chip, in Chrome, but not yet by people on their own Macs: please [open an issue](https://github.com/lurkar/just-add-z/issues) if something breaks.
 
@@ -87,7 +87,7 @@ Not sure what to answer? Ask Claude: "help me set up Just Add Z". The plugin com
 | --- | --- |
 | NVIDIA card with 16 GB of memory or more | "Models and bones" (about 32 GB). Add motions from words later if you want them. |
 | NVIDIA card with less than 16 GB | Bones will not run on it. Use Mixamo (a free website) for bones and animations, and Tripo for models if the model engines do not fit your card. |
-| AMD card | "3D models" (16.4 GB), with Pixal3D (11 GB more) if you want a second model maker, and "Pictures from words" (5.3 GB). Already have trellis.cpp? Type its folder instead, and nothing downloads. Mixamo (a free website) for bones and animations. |
+| AMD card | "3D models" (16.4 GB), with Pixal3D (11 GB more, experimental on AMD) if you want a second model maker, and "Pictures from words" (5.3 GB). Already have trellis.cpp? Type its folder instead, and nothing downloads. Mixamo (a free website) for bones and animations. |
 | Intel card, or no separate graphics card | The free engines do not run on it, so the setup does not offer them. Tripo makes models and bones in the cloud, Mixamo adds bones and animations for free, and the rest of the studio works as it is. |
 | NVIDIA card, but the setup says its driver does not answer | Install NVIDIA's driver from [nvidia.com/drivers](https://www.nvidia.com/drivers), restart the PC, then type `/3d setup`. |
 
@@ -168,18 +168,29 @@ On an AMD card the studio runs the free engines that already have a Vulkan versi
 
 | What | Engine on AMD | Speed on an RX 6600 (8 GB) |
 | --- | --- | --- |
-| Models from one picture | TRELLIS.2 or Pixal3D in [trellis.cpp](https://github.com/pwilkin/trellis.cpp) | Draft about 30 minutes (TRELLIS.2 32, Pixal3D 27), Standard about 50 |
+| Models from one picture | TRELLIS.2 in [trellis.cpp](https://github.com/pwilkin/trellis.cpp) (Pixal3D is there too, experimental) | Draft 32 minutes, Standard 45, High 50 |
 | Pictures from words | FLUX.2 klein 4B in [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | about 2 minutes at 1024 by 1024 |
 | Bones and animations | Mixamo, a free website: upload the model, download the FBX, drop it in | |
 
 - Only one picture is used: four views are an NVIDIA feature for now.
-- Pixal3D has no texture model at Draft, so a Draft Pixal3D model has no colours. Standard and High have them.
-- Start with TRELLIS.2. In our one test (a gauntlet) its Draft kept the shape and the finger gaps; the Pixal3D Draft came out on its side and in two pieces.
-- A model keeps about 150,000 triangles at Draft and 300,000 at Standard and High; Reduce polygons in the Model tab makes it lighter.
+- TRELLIS.2 is the default on AMD. Pixal3D shows as "Pixal3D (experimental on AMD)": its camera estimate step (MoGe) is not ported to trellis.cpp yet, so shapes can come out rotated or split. In our test (a gauntlet) the Pixal3D Draft came out on its side and in two pieces; TRELLIS.2 kept the shape and the finger gaps at every Detail.
+- trellis.cpp simplifies a model to about 150,000 triangles at Draft and 300,000 at Standard and High while it textures it. Pixal3D has no texture model at Draft, so a Pixal3D Draft has no colours and keeps the full mesh (1,253,064 triangles for the gauntlet). The studio reports the real count of every model. Reduce polygons in the Model tab makes it lighter.
+
+Measured on the RX 6600, one gauntlet picture, each run through the studio:
+
+| Engine and Detail | Time | Peak graphics memory (whole card) | Triangles |
+| --- | --- | --- | --- |
+| TRELLIS.2 Draft (512) | 31 min 35 s | 5.7 GB | 144,400 |
+| TRELLIS.2 Standard (1024, 2K texture) | 45 min 16 s | 4.6 GB | 288,070 |
+| TRELLIS.2 High (1024, 4K texture) | 49 min 35 s | 4.7 GB | 280,024 |
+| Pixal3D Draft (512, shape only) | 26 min 43 s | 4.6 GB | 1,253,064 |
+
+trellis.cpp itself used 2.5 to 2.8 GB of graphics memory in each run; the rest was Windows and the screen.
 - Not available on AMD yet: SkinTokens (bones), Kimodo (motions from words) and Wan 2.2 (effect videos). They need PyTorch on CUDA, and AMD's PyTorch for Windows does not support most Radeon cards.
 - Already have trellis.cpp? Tell the setup its folder (or ask Claude), and the studio uses it in place. Pixal3D then goes into the studio's own engines folder, with a copy of the five files it shares with TRELLIS.2 (3.5 GB of disk).
 - The whole PC is slow while a model is made, and the card is busy: one engine runs at a time.
-- Tested on one AMD Radeon RX 6600 (8 GB) on Windows 10. Other AMD cards should work if their driver has Vulkan, but have not been tried.
+- Tested on: RX 6600 8 GB, Windows 10. Should work on AMD cards with 8 GB or more; smaller cards untested. With 6 to 8 GB the studio recommends Draft only (6 GB is borderline); under 6 GB it does not recommend the engines.
+- No Vulkan driver? The studio says to install AMD Software: Adrenalin Edition from amd.com/support. If an engine stops (out of graphics memory, a driver reset, a crash) the studio says so in one line.
 
 **How much disk space does it take?**
 The plugin itself is under 10 MB. The engines are your choice: bones are 8.7 GB, each other part is 16 to 21 GB, and all of them together are about 86 GB.

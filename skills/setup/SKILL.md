@@ -112,7 +112,7 @@ When `engine_status` says the card is AMD with Vulkan, the studio runs what alre
 version: TRELLIS.2 and Pixal3D in trellis.cpp (models from one picture) and FLUX.2 klein in
 stable-diffusion.cpp (pictures from words). Say plainly what that means:
 
-- It is slow: a model takes about 30 minutes at Draft and 50 at Standard on an 8 GB card, with the
+- It is slow: a model takes about 30 minutes at Draft, 45 at Standard and 50 at High on an 8 GB card, with the
   graphics card busy. One picture only, no four views.
 - TRELLIS.2 (`trellis`) is the model engine to use there, and the studio's default on AMD.
   Pixal3D is experimental on AMD: its camera estimate step (MoGe) is not ported to trellis.cpp

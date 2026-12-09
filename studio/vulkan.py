@@ -70,7 +70,7 @@ PIXAL3D_DRAFT = ("Pixal3D at Draft makes the shape only, without colours, and ke
 # Detail in the studio: geometry resolution and UV atlas (None: trellis.cpp's own, 1024 at 512 and 2048 at 1024).
 # High asks for a 4096 atlas; the atlas is baked on the processor, so it adds memory there, not on the card.
 DETAIL = {1024: (512, None), 2048: (1024, None), 4096: (1024, 4096)}
-EXPECT_MIN = {512: 32, 1024: 50}  # minutes on an RX 6600 (8 GB), measured 2026-12-08
+EXPECT_MIN = {512: 32, 1024: 45}  # minutes on an RX 6600 (8 GB), measured 2026-12-08/09 (High: about 50)
 
 
 # ---------------------------------------------------------------- the card

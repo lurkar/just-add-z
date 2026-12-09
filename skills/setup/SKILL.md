@@ -113,7 +113,17 @@ version: TRELLIS.2 and Pixal3D in trellis.cpp (models from one picture) and FLUX
 stable-diffusion.cpp (pictures from words). Say plainly what that means:
 
 - It is slow: a model takes about 30 minutes at Draft and 50 at Standard on an 8 GB card, with the
-  graphics card busy. One picture only, no four views. Pixal3D at Draft has no colours.
+  graphics card busy. One picture only, no four views.
+- TRELLIS.2 (`trellis`) is the model engine to use there, and the studio's default on AMD.
+  Pixal3D is experimental on AMD: its camera estimate step (MoGe) is not ported to trellis.cpp
+  yet, so shapes can come out rotated or split. Offer it only as a second try, and say so.
+- Pixal3D at Draft makes the shape only, without colours, and keeps the full mesh (often over a
+  million triangles), because trellis.cpp only simplifies models it textures. Reduce polygons
+  makes it lighter.
+- Card size: tested on 8 GB. With 6 to 8 GB, recommend Draft only (6 GB is borderline). Under 6 GB
+  the engines are not recommended; say so before any download. `graphics_card` gives the size.
+- If an AMD card shows no Vulkan driver, the engines are not offered: they install the latest AMD
+  Software: Adrenalin Edition driver from amd.com/support, restart the PC, then `/3d setup`.
 - Parts: `3d` (trellis.cpp and TRELLIS.2, 16.4 GB), `pixal3d` (11 GB more, needs `3d`),
   `pictures` (5.3 GB). Ask with `engine_setup` as for any download.
 - If they already have trellis.cpp, ask for its folder (the one with `trellis-server.exe`, or the

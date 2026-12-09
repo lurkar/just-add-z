@@ -654,7 +654,7 @@ test('on an AMD card with Vulkan the engines question offers the Vulkan engines,
   const engines = seen.asked.find(a => a.header === 'Engines')
   expect(engines?.question).toContain('AMD graphics card (AMD Radeon RX 6600, 8 GB) through Vulkan')
   expect(engines?.question).toContain('Mixamo')
-  expect(engines?.labels).toEqual(['3D models · 16.4 GB', 'Pixal3D · 11 GB', 'Pictures from words · 5.3 GB'])
+  expect(engines?.labels).toEqual(['3D models · 16.4 GB', 'Pixal3D (experimental on AMD) · 11 GB', 'Pictures from words · 5.3 GB'])
   const download = seen.asked.find(a => a.header === 'Download')?.question ?? ''
   expect(download).toContain('27.4 GB') // 16.4 + 11, and no ComfyUI
   expect(download).not.toContain('ComfyUI')

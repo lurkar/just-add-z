@@ -544,6 +544,12 @@ function studioMain() {
       ui.engine = 'tripo';
       if (ui.rigEngine === 'skintokens') ui.rigEngine = 'mixamo';
     }
+    // An AMD card: TRELLIS.2 is the default model engine there (Pixal3D is experimental on trellis.cpp). Switched once,
+    // so a later pick of Pixal3D stays.
+    if (local() && local().vulkan && !store.get('amdDefault', false)) {
+      if (ui.engine === 'pixal3d') { ui.engine = local().vulkan.default || 'trellis'; saveUi(); }
+      store.set('amdDefault', true);
+    }
     clearTimeout(setupTimer);
     if (setupRun()) setupTimer = setTimeout(refreshEngines, 3000); // show the download as it goes
     render();
@@ -1135,7 +1141,7 @@ function studioMain() {
       return {
         ...engineSummary(), tripo: t ? { key: !!t.key, prices: t.prices, animations: t.presets } : null,
         downloads: parts, comfyui_download_gb: l.comfy && !l.comfy.installed ? l.comfy_gb : 0, folder: l.dir || null,
-        graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo makes models and bones on any computer.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.vulkan ? `${l.vulkan.card.name}, ${Math.round(l.vulkan.card.mb / 1024)} GB, AMD (Vulkan). ${l.gpu_note} Engines here: trellis and pixal3d (one picture only; about ${l.vulkan.minutes['512']} minutes at draft and ${l.vulkan.minutes['1024']} at standard on an 8 GB card) and flux, through trellis.cpp and stable-diffusion.cpp. For bones and animations use Mixamo. A trellis.cpp the person already has: engine_setup {trellis_dir}.` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo makes models and bones on any PC.` : undefined,
+        graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo makes models and bones on any computer.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.vulkan ? `${l.vulkan.card.name}, ${Math.round(l.vulkan.card.mb / 1024)} GB, AMD (Vulkan). ${l.gpu_note} Engines here: trellis (the default here) and pixal3d (experimental here: ${l.vulkan.experimental && l.vulkan.experimental.pixal3d}), one picture only, about ${l.vulkan.minutes['512']} minutes at draft and ${l.vulkan.minutes['1024']} at standard on an 8 GB card; and flux, through trellis.cpp and stable-diffusion.cpp. ${l.vulkan.pixal3d_draft || ''} For bones and animations use Mixamo. A trellis.cpp the person already has: engine_setup {trellis_dir}.` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo makes models and bones on any PC.` : undefined,
         note: l.can_install === false ? "The free engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer. Models and bones come from the person's own files, from Mixamo (a free website), or from Tripo, the paid cloud choice with the person's own key; never type a key yourself. Animations, creature motions, effect sheets from presets and exports all work here." : "Free engines run on this PC: pixal3d (one picture, or several views of one thing), trellis (one picture), skintokens (bones), wan (effect videos), kimodo (motions from words; it needs llama too). Tripo is the paid cloud choice with the person's own key; never type a key yourself. A free engine that is not set up needs engine_setup, and only after the person said yes to its size and licence.",
       };
     },
@@ -1163,7 +1169,7 @@ function studioMain() {
       const l = local();
       if (!l) throw new Error('The studio server could not read the engines.');
       if (l.can_install === false) throw new Error(`${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Nothing can be downloaded on this computer: tell the person, and offer Tripo (paid) or their own model files instead.`);
-      if (a.trellis_dir) { // AMD cards: a trellis.cpp the person already has, used in place (no download)
+      if (a.trellis_dir && l.vulkan) { // AMD cards: a trellis.cpp the person already has, used in place (no download)
         const r = await fetch('/api/engine/trellis-dir', { method: 'POST', headers: { 'X-Studio': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ dir: String(a.trellis_dir) }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'That folder could not be used.');

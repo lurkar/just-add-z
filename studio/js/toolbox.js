@@ -26,6 +26,12 @@ const ENGINES = [
   ['trellis', 'TRELLIS.2 · this PC, free'],
   ['tripo', 'Tripo · cloud, paid'],
 ];
+// On an AMD card (Vulkan) TRELLIS.2 comes first and is the default; Pixal3D is experimental there (studio/vulkan.py says why).
+const AMD_ENGINES = [
+  ['trellis', 'TRELLIS.2 · this PC, free'],
+  ['pixal3d', 'Pixal3D (experimental on AMD) · this PC, free'],
+  ['tripo', 'Tripo · cloud, paid'],
+];
 const RIGGERS = [
   ['skintokens', 'SkinTokens · this PC, free'],
   ['mixamo', 'Mixamo · website, free'],
@@ -287,11 +293,13 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     if (tripo) {
       make = tripoBox() + (tk ? `<button class="go" data-a="generate-tripo"${busy}>Generate 3D model · about ${usd(pr.generate)}</button>` + autoButton(busy) : '');
     } else if (isLocal(s.engine) && amd) {
-      // AMD cards: trellis.cpp on Vulkan. One picture, a fixed triangle count, and a long wait on an 8 GB card.
+      // AMD cards: trellis.cpp on Vulkan. One picture, trellis.cpp's own triangle budget, and a long wait on an 8 GB card.
       const min = amd.minutes || {};
-      make = `<label class="l">Detail</label>${seg([['draft', 'Draft', `512 grid, about 150,000 triangles, 1K texture${s.engine === 'pixal3d' ? ' (Pixal3D: shape only, no colours)' : ''}`], ['standard', 'Standard', '1024 grid, about 300,000 triangles, 2K texture'], ['high', 'High', '1024 grid, about 300,000 triangles, 4K texture']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
+      const pixDraft = s.engine === 'pixal3d' && s.quality === 'draft';
+      make = `<label class="l">Detail</label>${seg([['draft', 'Draft', s.engine === 'pixal3d' ? '512 grid, shape only (no colours), full mesh: often over a million triangles' : '512 grid, about 150,000 triangles, 1K texture'], ['standard', 'Standard', '1024 grid, about 300,000 triangles, 2K texture'], ['high', 'High', '1024 grid, about 300,000 triangles, 4K texture']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
         <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}
-        <div class="note">${s.source === 'four' ? 'On this AMD card only the front picture is used. ' : ''}${s.engine === 'pixal3d' && s.quality === 'draft' ? 'Pixal3D at Draft makes the shape only, without colours. ' : ''}Runs on your AMD graphics card through Vulkan, so nothing leaves this PC. Slow: about ${min['512'] || 30} minutes at Draft and ${min['1024'] || 50} at Standard on an 8 GB card. Reduce polygons below makes it lighter.</div>`;
+        ${amd.advice && s.quality !== 'draft' ? `<div class="note care">${icon('alert', 12)}${esc(amd.advice)}</div>` : ''}
+        <div class="note">${s.source === 'four' ? 'On this AMD card only the front picture is used. ' : ''}${pixDraft ? esc(amd.pixal3d_draft || '') + ' ' : ''}Runs on your AMD graphics card through Vulkan, so nothing leaves this PC. Slow: about ${min['512'] || 30} minutes at Draft and ${min['1024'] || 50} at Standard on an 8 GB card.${pixDraft ? '' : ' Reduce polygons below makes it lighter.'}</div>`;
     } else if (isLocal(s.engine)) {
       make = `<label class="l">Detail</label>${seg([['draft', 'Draft', 'About 60,000 triangles, 1K textures'], ['standard', 'Standard', 'About 200,000 triangles, 2K textures'], ['high', 'High', 'About 500,000 triangles, 4K textures']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
         <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}
@@ -301,7 +309,8 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     }
     out += sec('Make a model from pictures',
       seg([['one', 'One picture'], ['four', 'Four views']], s.source, v => `data-a="source" data-v="${v}"`) + slots + picMaker() +
-      `<label class="l">Engine</label>${select('engine', here(ENGINES), s.engine)}` + make);
+      `<label class="l">Engine</label>${select('engine', amd ? AMD_ENGINES : here(ENGINES), s.engine)}` +
+      (amd && amd.experimental && amd.experimental[s.engine] ? `<div class="note care">${icon('alert', 12)}${esc(amd.experimental[s.engine])}</div>` : '') + make);
     out += sec('Open a file',
       `<div class="btns"><button class="btn" data-a="open-file">Open .glb .fbx .obj…</button></div>
        <div class="note">Or drop it anywhere on the 3D view.</div>`);

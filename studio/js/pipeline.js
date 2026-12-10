@@ -156,7 +156,7 @@ export class Pipeline {
       await ctx.load('/inbox/' + encodeURIComponent(r.result.file), job.name, 'model');
       this.tripo = local ? null : { model: r.result.task_id, rig: null, rigType: null, modelName: ctx.viewer.modelName };
       const st = ctx.viewer.stats();
-      this.set(job, 'model', 'done', 100, (st ? `${st.tris.toLocaleString('en-US')} triangles` : 'Done') + (local ? ` · ${secs(t0)}, free` : ''));
+      this.set(job, 'model', 'done', 100, (st ? `${st.tris.toLocaleString('en-US')} triangles` : 'Done') + (local ? ` · ${secs(t0)}, free` : '') + (r.result && r.result.note ? ` · ${r.result.note}` : '')); // note: AMD cards (studio/vulkan.py)
     }
     if (this.stopping) return;
 

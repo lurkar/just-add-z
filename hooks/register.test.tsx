@@ -409,7 +409,7 @@ for (const shown of [1, 0]) {
 // Stands in for a new person's PC: no engines yet, no Tripo key, Codex used before, a game folder open.
 function newcomer(
   on: (event: string, hook: (...a: any[]) => unknown) => unknown,
-  opts: { setup?: string; dismiss?: boolean; noCard?: boolean; otherCard?: { name: string; kind: string; note: string }; connector?: boolean; answers: Record<string, (labels: string[]) => string> },
+  opts: { setup?: string; dismiss?: boolean; noCard?: boolean; otherCard?: { name: string; kind: string; note: string }; amd?: boolean; connector?: boolean; answers: Record<string, (labels: string[]) => string> },
 ): { asked: { header: string; question: string; labels: string[] }[]; posts: { path: string; body: string }[]; stored: Record<string, unknown> } {
   const seen = { asked: [] as { header: string; question: string; labels: string[] }[], posts: [] as { path: string; body: string }[], stored: {} as Record<string, unknown> }
   const json = (o: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(o) } })
@@ -419,6 +419,12 @@ function newcomer(
     video: { title: 'Effects video: Wan 2.2 5B', gb: 18.1, licence: 'Apache-2.0' },
     pictures: { title: 'Picture maker: FLUX.2 klein 4B', gb: 16.1, licence: 'Apache-2.0' },
     motion: { title: 'Motions from words: NVIDIA Kimodo', gb: 20.5, licence: 'NVIDIA Open Model License' },
+  }
+  // What the server offers on an AMD card with Vulkan (studio/vulkan.py).
+  const AMD_PARTS = {
+    '3d': { title: '3D models: TRELLIS.2 on trellis.cpp (Vulkan)', gb: 16.4, licence: 'MIT', makes: ['trellis'] },
+    pixal3d: { title: 'Pixal3D for trellis.cpp', gb: 11, licence: 'MIT', makes: ['pixal3d'] },
+    pictures: { title: 'Picture maker: FLUX.2 klein 4B on stable-diffusion.cpp (Vulkan)', gb: 5.3, licence: 'Apache-2.0', makes: ['pictures'] },
   }
   const none = { installed: false }
   mock.clock(on as never)
@@ -444,10 +450,11 @@ function newcomer(
     if (path === '/api/engine/status')
       return json({
         tripo: { key: false, prices: { generate: 0.3, rig: 0.25, animation: 0.1 } },
-        local: { dir: 'C:\\3DStudio', parts: PARTS, comfy_gb: 2.1, comfy: none, pixal3d: none, views: none, trellis: none, video: none, pictures: none, skintokens: none, kimodo: none, llama: none, setup: null, gpu: opts.noCard || opts.otherCard ? null : { name: 'Test card', mb: 24564 }, other_card: opts.otherCard ? { name: opts.otherCard.name, kind: opts.otherCard.kind } : null, gpu_note: opts.otherCard?.note ?? null },
+        local: { dir: 'C:\\3DStudio', parts: opts.amd ? AMD_PARTS : PARTS, comfy_gb: opts.amd ? 0 : 2.1, comfy: opts.amd ? null : none, vulkan: opts.amd ? { card: { name: 'AMD Radeon RX 6600', mb: 8176 }, unavailable: {} } : null, pixal3d: none, views: none, trellis: none, video: none, pictures: none, skintokens: none, kimodo: none, llama: none, setup: null, gpu: opts.noCard || opts.otherCard ? null : { name: 'Test card', mb: 24564 }, other_card: opts.otherCard ? { name: opts.otherCard.name, kind: opts.otherCard.kind } : null, gpu_note: opts.otherCard?.note ?? null },
       })
     if (path === '/api/settings') return json({ ok: true, copy_to: '' })
     if (path === '/api/engine/setup') return json({ ok: true, started: [], dir: 'C:\\3DStudio' })
+    if (path === '/api/engine/trellis-dir') return json({ ok: true, trellis: true })
     return json({ state: {} })
   })
   on('tool.call', (_: unknown, e: { tool: string; questions?: { question: string; header?: string; options: { label: string }[] }[] }) => {
@@ -634,4 +641,34 @@ test("the studio tool's first answer says so when the setup questions were not a
   const second = await $.tool.call({ tool: 'mcp__just-add-z__studio', cmd: 'resume', args: {} } as never)
   expect(String(second.result ?? second.deny ?? '')).not.toContain('First use on this PC')
   await clock.settle()
+})
+
+test('on an AMD card with Vulkan the engines question offers the Vulkan engines, and Pixal3D brings the 3D models with it', async ($, on) => {
+  const seen = newcomer(on as never, {
+    amd: true,
+    otherCard: { name: 'AMD Radeon RX 6600', kind: 'amd', note: 'This PC has an AMD graphics card (AMD Radeon RX 6600). The free 3D model and picture engines run on it through Vulkan.' },
+    answers: { Engines: labels => labels.filter(l => l.startsWith('Pixal3D')).join(', '), Download: () => 'Download now', Tripo: () => 'No, free engines only', Exports: () => 'No copies', Codex: () => 'No' },
+  })
+  await $.session.start({ cwd: 'C:/game', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: '3d', args: '' } as never)
+  const engines = seen.asked.find(a => a.header === 'Engines')
+  expect(engines?.question).toContain('AMD graphics card (AMD Radeon RX 6600, 8 GB) through Vulkan')
+  expect(engines?.question).toContain('Mixamo')
+  expect(engines?.labels).toEqual(['3D models · 16.4 GB', 'Pixal3D (experimental on AMD) · 11 GB', 'Pictures from words · 5.3 GB'])
+  const download = seen.asked.find(a => a.header === 'Download')?.question ?? ''
+  expect(download).toContain('27.4 GB') // 16.4 + 11, and no ComfyUI
+  expect(download).not.toContain('ComfyUI')
+  expect(JSON.parse(seen.posts.find(p => p.path === '/api/engine/setup')?.body ?? '{}').parts).toEqual(['3d', 'pixal3d'])
+})
+
+test('on an AMD card a trellis.cpp folder typed under Other is used in place, with no download', async ($, on) => {
+  const seen = newcomer(on as never, {
+    amd: true,
+    answers: { Engines: () => 'C:\\tools\\trellis_cpp', Tripo: () => 'No, free engines only', Exports: () => 'No copies', Codex: () => 'No' },
+  })
+  await $.session.start({ cwd: 'C:/game', surface: 'desktop', isInteractive: true })
+  const ran = await $.command.run({ command: '3d', args: '' } as never)
+  expect(JSON.parse(seen.posts.find(p => p.path === '/api/engine/trellis-dir')?.body ?? '{}').dir).toBe('C:\\tools\\trellis_cpp')
+  expect(seen.posts.some(p => p.path === '/api/engine/setup')).toBe(false)
+  expect(String(ran.text ?? '')).toContain('uses the trellis.cpp in C:\\tools\\trellis_cpp')
 })

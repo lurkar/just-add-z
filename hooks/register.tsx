@@ -50,7 +50,7 @@ const TOOL_DESCRIPTION = [
   '- view {dir front|back|left|right|top|bottom}, frame, shading {mode solid|material|wire}, bones/grid/shadows {on}, controls {mode blender|simple}, tool {name select|translate|rotate|scale}, select {on}.',
   '- undo, redo. suggest {items [{label, query, why}], note}: shows Mixamo search chips in the Animate tab, for animations that fit this character. step {tab model|rig|animate|fx|export}, toast {text}, toolbox {mode dock|float|window|hidden}.',
   '- set_image {path, slot?}: put a picture in the Model tab (slot one, or front|left|back|right for four views).',
-  "- Engines. Free, on this PC: pixal3d (a model from one picture, or from several views of one figure; the default), trellis (one picture), skintokens (bones, with Mixamo bone names on a two-armed, two-legged body), wan (effect videos), flux (pictures from words, an optional download), kimodo (motions from words, an optional download). Tripo is the paid cloud choice, with the person's own API key. engine_status: what is set up, what each download weighs and its licence, the person's choices. set_engine {model?: pixal3d|trellis|tripo, rig?: skintokens|mixamo|tripo, detail?: draft|standard|high}. engine_setup {parts: [3d, rig, video, pictures, motion], approved}: downloads a free engine (gigabytes); without approved: true it answers with the sizes and licences to ask about, and approved: true only after the person said yes. balance: the Tripo balance. Never ask for or type an API key: the person pastes the Tripo key in the studio's Model tab.",
+  "- Engines. Free, on this PC: pixal3d (a model from one picture, or from several views of one figure; the default), trellis (one picture), skintokens (bones, with Mixamo bone names on a two-armed, two-legged body), wan (effect videos), flux (pictures from words, an optional download), kimodo (motions from words, an optional download). Tripo is the paid cloud choice, with the person's own API key. engine_status: what is set up, what each download weighs and its licence, the person's choices. set_engine {model?: pixal3d|trellis|tripo, rig?: skintokens|mixamo|tripo, detail?: draft|standard|high}. engine_setup {parts: [3d, rig, video, pictures, motion], approved}: downloads a free engine (gigabytes); without approved: true it answers with the sizes and licences to ask about, and approved: true only after the person said yes. On an AMD graphics card (engine_status says so) the free engines are trellis (the default there), pixal3d (experimental there; one picture only) and flux, run through Vulkan by trellis.cpp and stable-diffusion.cpp; its parts are 3d, pixal3d and pictures, a model takes about 30 to 50 minutes, and bones come from Mixamo. engine_setup {trellis_dir} uses a trellis.cpp folder the person already has, with no download. balance: the Tripo balance. Never ask for or type an API key: the person pastes the Tripo key in the studio's Model tab.",
   '- generate {approved?}: a model from the Model tab pictures with the chosen engine. rig {approved?}: bones for the model on screen. Free engines need no approval; Tripo costs money (about $0.30 a model, $0.25 for bones) and without approved: true answers with the price to ask about.',
   '- make_picture {prompt, slot?}: the free picture maker draws a character picture from words into the Model tab (only when the pictures part is set up).',
   '- motion {text, duration?, seed?, name?}: NVIDIA Kimodo makes a motion from words on this PC, free ("a tired zombie walk"; duration 1-10 seconds, 5 by default; about a minute), and adds it as an animation fitted to the rigged character on screen; name is the animation\'s name (from the words when absent). Each seed gives a different take. Say what the arms do: words like guard, patrol or soldier can make it hold an invisible rifle. It needs the motion part set up, including Llama 3, which is gated: the person asks for access on its Hugging Face page and signs in on this PC with hf auth login themselves; never ask for or type their token.',
@@ -631,7 +631,8 @@ async function shell<R extends ToolCallResult>($: EngineInterface, e: ShellCall,
 // paste their own key in the studio, never in chat), a folder of theirs to copy exports into (off unless
 // they pick one) and, where Codex is on this PC, whether to be asked after its picture jobs.
 
-type SetupPart = { title: string; gb: number; licence: string }
+// makes: which engines a part makes ready, when the server says (the AMD parts do; the NVIDIA ones use PART_READY).
+type SetupPart = { title: string; gb: number; licence: string; makes?: string[] }
 type Setup = {
   dir: string
   parts: Record<string, SetupPart>
@@ -647,6 +648,8 @@ type Setup = {
   // the kind is "mac" or "linux": the engines cannot be installed there, so they are not offered either.
   cardNote: string
   cardKind: string
+  // An AMD card with Vulkan: the engines run through trellis.cpp and stable-diffusion.cpp (studio/vulkan.py).
+  amd: { name: string; gb: number } | null
   prices: Prices
 }
 
@@ -659,6 +662,13 @@ const ENGINE_CHOICES = [
   { name: 'Motions from words', parts: ['motion'], what: 'NVIDIA Kimodo makes an animation from a sentence, such as "a tired zombie walk"' },
   { name: 'Pictures from words', parts: ['pictures'], what: 'FLUX.2 draws a character picture to start from' },
 ]
+// On an AMD card (Vulkan): one picture in, a model out; Pixal3D adds five files to TRELLIS.2's set.
+const AMD_CHOICES = [
+  { name: '3D models', parts: ['3d'], what: 'TRELLIS.2 turns one picture into a 3D model' },
+  { name: 'Pixal3D (experimental on AMD)', parts: ['pixal3d'], what: 'a second model maker (it needs the 3D models too). Experimental on AMD: its camera estimate step (MoGe) is not ported to trellis.cpp yet, so shapes can come out rotated or split' },
+  { name: 'Pictures from words', parts: ['pictures'], what: 'FLUX.2 draws a character picture to start from' },
+]
+const isFolder = (s: string): boolean => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(s.trim())
 
 // Tripo's own connector (its hosted MCP server, signed in with the person's Tripo Studio account) is
 // connected when the session has its tools. The studio does not use it: Claude does, and loads the
@@ -687,10 +697,11 @@ async function setupInfo($: EngineInterface): Promise<Setup | null> {
   if (!l || !t || !l.parts || typeof l.parts !== 'object') return null
   const parts: Record<string, SetupPart> = {}
   for (const [k, v] of Object.entries(l.parts as Record<string, any>)) {
-    parts[k] = { title: String(v?.title ?? k), gb: Number(v?.gb) || 0, licence: String(v?.licence ?? '') }
+    parts[k] = { title: String(v?.title ?? k), gb: Number(v?.gb) || 0, licence: String(v?.licence ?? ''), ...(Array.isArray(v?.makes) ? { makes: v.makes.map(String) } : {}) }
   }
   const ready: Record<string, boolean> = {}
-  for (const k of Object.values(PART_READY).flat()) ready[k] = !!(l[k] && l[k].installed)
+  for (const k of [...Object.values(PART_READY).flat(), 'trellis']) ready[k] = !!(l[k] && l[k].installed)
+  const vk = l.vulkan && typeof l.vulkan === 'object' && l.vulkan.card ? l.vulkan.card : null
   const p = t.prices && typeof t.prices === 'object' ? t.prices : {}
   return {
     dir: String(l.dir ?? ''),
@@ -704,6 +715,7 @@ async function setupInfo($: EngineInterface): Promise<Setup | null> {
     card: l.gpu && typeof l.gpu === 'object' && typeof l.gpu.name === 'string' ? { name: String(l.gpu.name), gb: Math.round((Number(l.gpu.mb) || 0) / 1024) } : null,
     cardNote: typeof l.gpu_note === 'string' ? l.gpu_note : '',
     cardKind: l.other_card && typeof l.other_card === 'object' ? String(l.other_card.kind ?? '') : '',
+    amd: vk ? { name: String(vk.name ?? ''), gb: Math.round((Number(vk.mb) || 0) / 1024) } : null,
     prices: { generate: Number(p.generate) || 0.3, rig: Number(p.rig) || 0.25, animation: Number(p.animation) || 0.1 },
   }
 }
@@ -734,13 +746,14 @@ async function firstRun($: EngineInterface, isFirst: boolean): Promise<FirstRun 
   const sizeOf = (parts: string[]): number => parts.reduce((n, p) => n + (info.parts[p]?.gb ?? 0), 0)
 
   // 1. The free engines, then their total size and licences.
-  const offered = ENGINE_CHOICES.map(c => ({ name: c.name, what: c.what, parts: c.parts.filter(p => info.parts[p] && !(PART_READY[p] ?? []).every(k => info.ready[k])) })).filter(
+  const readyOf = (p: string): string[] => info.parts[p]?.makes ?? PART_READY[p] ?? []
+  const offered = (info.amd ? AMD_CHOICES : ENGINE_CHOICES).map(c => ({ name: c.name, what: c.what, parts: c.parts.filter(p => info.parts[p] && !readyOf(p).every(k => info.ready[k])) })).filter(
     c => c.parts.length,
   )
-  // On an AMD or Intel card, and on a Mac or Linux, the engines cannot run, so they are not offered: the Tripo
-  // question opens with why.
+  // On an AMD or Intel card, and on a Mac or Linux, the ComfyUI engines cannot run, so they are not offered: the
+  // Tripo question opens with why. An AMD card with Vulkan gets its own engines instead.
   const isOtherSystem = info.cardKind === 'mac' || info.cardKind === 'linux'
-  const isOtherCard = !info.hasCard && (info.cardKind === 'amd' || info.cardKind === 'intel' || isOtherSystem) && !!info.cardNote
+  const isOtherCard = !info.hasCard && !info.amd && (info.cardKind === 'amd' || info.cardKind === 'intel' || isOtherSystem) && !!info.cardNote
   let lead = ''
   if (info.isSettingUp) said.push('The free engines are downloading already.')
   else if (offered.length && isOtherCard) {
@@ -751,7 +764,9 @@ async function firstRun($: EngineInterface, isFirst: boolean): Promise<FirstRun 
   } else if (offered.length) {
     const labels = offered.map(c => `${c.name} · ${gb(sizeOf(c.parts))}`)
     const isSmallCard = !!info.card && info.card.gb < 15 && offered.some(c => c.parts.includes('rig'))
-    const card = !info.hasCard
+    const card = info.amd
+      ? `They run on this PC's AMD graphics card (${info.amd.name}, ${info.amd.gb} GB) through Vulkan, with trellis.cpp and stable-diffusion.cpp. A model takes about half an hour or more on it. Bones, motions from words and effect videos do not run on AMD cards yet; Mixamo, a free website, adds bones and animations. Already have trellis.cpp? Type its folder under Other.`
+      : !info.hasCard
       ? info.cardNote
         ? `${info.cardNote} Tripo, the paid cloud choice, works on any PC.`
         : 'They need an NVIDIA graphics card, and none was found on this PC, so they will most likely not run here. Tripo, the paid cloud choice, works without one.'
@@ -762,10 +777,16 @@ async function firstRun($: EngineInterface, isFirst: boolean): Promise<FirstRun 
       `Local AI, free: which should Just Add Z download to this PC? These are open models that run on your own PC, with no cost per use.\n${offered.map(c => `• ${c.name}: ${c.what}.`).join('\n')}\n${card} You see the total size and each licence before anything downloads. Without them the studio still opens your files, fits Mixamo animations, makes effect sheets and exports.${labels.length > 1 ? ' Pick any, or type "none" under Other.' : ''}`,
       labels.length > 1 ? { header: 'Engines', options: labels, multiSelect: true } : { header: 'Engines', options: [labels[0] ?? '', 'Not now'] },
     )
+    // AMD: a folder typed under Other is a trellis.cpp the person already has, used in place.
+    if (info.amd && answer && isFolder(answer)) {
+      const r = await post($, '/api/engine/trellis-dir', { dir: answer.trim() }).catch(() => null)
+      said.push(r && r.ok ? `The studio uses the trellis.cpp in ${answer.trim()}, with no download.` : `That folder could not be used${r && typeof r.json?.error === 'string' ? `: ${r.json.error}` : ''}. /3d setup asks again.`)
+    }
     const chosen = new Set((answer ?? '').split(',').map(s => s.trim()))
     const parts = offered.filter((_, i) => chosen.has(labels[i] ?? '')).flatMap(c => c.parts)
+    if (parts.includes('pixal3d') && !parts.includes('3d') && !info.ready.trellis && info.parts['3d']) parts.unshift('3d') // Pixal3D shares TRELLIS.2's files
     if (parts.length) {
-      const comfy = !info.hasComfy && parts.some(p => !NO_COMFY.has(p))
+      const comfy = info.comfyGb > 0 && !info.hasComfy && parts.some(p => !NO_COMFY.has(p))
       const total = sizeOf(parts) + (comfy ? info.comfyGb : 0)
       const lines = parts.map(p => `• ${info.parts[p]?.title}: ${gb(info.parts[p]?.gb ?? 0)}, ${info.parts[p]?.licence}`)
       if (comfy) lines.push(`• ComfyUI, which runs them: ${gb(info.comfyGb)}, GPL-3.0`)

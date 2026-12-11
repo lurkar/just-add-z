@@ -37,7 +37,7 @@ BIPED = ["idle", "walk", "run", "jump", "slash", "shoot", "hurt", "fall", "turn"
 ALIASES = {"attack": "slash", "sword": "slash", "melee": "slash", "hit": "hurt", "damage": "hurt", "death": "fall",
            "die": "fall", "dying": "fall", "walking": "walk", "running": "run", "jumping": "jump", "cast": "shoot",
            "spell": "shoot", "bow": "shoot", "fire": "shoot", "stand": "idle", "breathe": "idle", "swim": "dive"}
-LOCAL = {"pixal3d", "trellis", "skintokens", "wan", "flux", "kimodo"}
+LOCAL = {"pixal3d", "trellis", "skintokens", "wan", "flux", "kimodo", "pixal3d-mlx"}
 OTHER_RIGS = {"quadruped": "preset:quadruped:walk", "hexapod": "preset:hexapod:walk", "octopod": "preset:octopod:walk",
               "serpentine": "preset:serpentine:march", "aquatic": "preset:aquatic:march"}
 

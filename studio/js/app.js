@@ -30,7 +30,7 @@ const typing = e => !!(e.target && e.target.closest && e.target.closest('input[t
 const fileStem = s => String(s || 'model').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _()-]+/g, '_').trim() || 'model';
 const isMixamo = u => /^https:\/\/www\.mixamo\.com\//.test(u || '');
 
-const ENGINE_NAMES = { pixal3d: 'Pixal3D', trellis: 'TRELLIS.2', tripo: 'Tripo' };
+const ENGINE_NAMES = { pixal3d: 'Pixal3D', trellis: 'TRELLIS.2', 'pixal3d-mlx': 'Pixal3D (MLX)', tripo: 'Tripo' };
 const RIG_NAMES = { skintokens: 'SkinTokens', mixamo: 'Mixamo', tripo: 'Tripo' };
 // Which download (setup_engines.py part) each free engine comes in.
 const PART_OF = { pixal3d: '3d', trellis: '3d', views: '3d', skintokens: 'rig', video: 'video', pictures: 'pictures', kimodo: 'motion', llama: 'motion' };
@@ -541,7 +541,9 @@ function studioMain() {
     try { engines = await engineStatus(); } catch { engines = null; }
     // On a Mac or Linux the free engines cannot run (the server says so): the choices that work there are picked.
     if (engines && engines.local && engines.local.can_install === false) {
-      ui.engine = 'tripo';
+      // Pixal3D's MLX build is the one model engine that runs on Apple Silicon, when it is set up.
+      const mlx = engines.local['pixal3d-mlx'];
+      ui.engine = (mlx && mlx.installed) ? 'pixal3d-mlx' : 'tripo';
       if (ui.rigEngine === 'skintokens') ui.rigEngine = 'mixamo';
     }
     clearTimeout(setupTimer);
@@ -590,6 +592,7 @@ function studioMain() {
   }
   function needLocal(key, what) {
     if (localOk(key)) return;
+    if (key === 'pixal3d-mlx') throw new Error(`${what} is not connected yet: it is an MLX pipeline that lives in its own folder on this Mac. Ask Claude in chat to set it up (or to point the studio at it).`);
     if (setupRun()) throw new Error(`${what} is still being set up. Progress shows in the toolbox.`);
     throw new Error(`${what} is not set up yet. Set it up in the toolbox (a free download), or ask Claude in chat.`);
   }
@@ -1133,7 +1136,7 @@ function studioMain() {
         ...engineSummary(), tripo: t ? { key: !!t.key, prices: t.prices, animations: t.presets } : null,
         downloads: parts, comfyui_download_gb: l.comfy && !l.comfy.installed ? l.comfy_gb : 0, folder: l.dir || null,
         graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo makes models and bones on any computer.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo makes models and bones on any PC.` : undefined,
-        note: l.can_install === false ? "The free engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer. Models and bones come from the person's own files, from Mixamo (a free website), or from Tripo, the paid cloud choice with the person's own key; never type a key yourself. Animations, creature motions, effect sheets from presets and exports all work here." : "Free engines run on this PC: pixal3d (one picture, or several views of one thing), trellis (one picture), skintokens (bones), wan (effect videos), kimodo (motions from words; it needs llama too). Tripo is the paid cloud choice with the person's own key; never type a key yourself. A free engine that is not set up needs engine_setup, and only after the person said yes to its size and licence.",
+        note: l.can_install === false ? (l['pixal3d-mlx'] && l['pixal3d-mlx'].installed ? "The ComfyUI engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer, but Pixal3D's MLX build does: engine pixal3d-mlx makes a model from one picture (several views are not in it yet), free, on this Mac. Bones come from Mixamo (a free website) or Tripo, the paid cloud choice with the person's own key; never type a key yourself. Animations, creature motions, effect sheets from presets and exports all work here." : "The free engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer. Models and bones come from the person's own files, from Mixamo (a free website), or from Tripo, the paid cloud choice with the person's own key; never type a key yourself. An MLX build of Pixal3D can make models on Apple Silicon when it is set up in its own folder (ask what the person has). Animations, creature motions, effect sheets from presets and exports all work here.") : "Free engines run on this PC: pixal3d (one picture, or several views of one thing), trellis (one picture), skintokens (bones), wan (effect videos), kimodo (motions from words; it needs llama too). Tripo is the paid cloud choice with the person's own key; never type a key yourself. A free engine that is not set up needs engine_setup, and only after the person said yes to its size and licence.",
       };
     },
     make_picture: a => makePicture(a.prompt, a.slot),
@@ -1149,7 +1152,7 @@ function studioMain() {
     },
     copy_folder: async a => (a.dir === undefined ? loadSettings() : saveSettings({ copy_to: a.dir || '' })),
     set_engine: a => {
-      if (a.model) { if (!ENGINE_NAMES[a.model]) throw new Error('model: pixal3d, trellis or tripo'); ui.engine = a.model; }
+      if (a.model) { if (!ENGINE_NAMES[a.model]) throw new Error('model: pixal3d, pixal3d-mlx (Mac), trellis or tripo'); ui.engine = a.model; }
       if (a.rig) { if (!RIG_NAMES[a.rig]) throw new Error('rig: skintokens, mixamo or tripo'); ui.rigEngine = a.rig; }
       if (a.detail) { if (!['draft', 'standard', 'high'].includes(a.detail)) throw new Error('detail: draft, standard or high'); ui.quality = a.detail; }
       saveUi();
@@ -1159,7 +1162,7 @@ function studioMain() {
       await refreshEngines();
       const l = local();
       if (!l) throw new Error('The studio server could not read the engines.');
-      if (l.can_install === false) throw new Error(`${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Nothing can be downloaded on this computer: tell the person, and offer Tripo (paid) or their own model files instead.`);
+      if (l.can_install === false) throw new Error(`${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Nothing can be downloaded on this computer: tell the person, and offer the MLX Pixal3D build for models if it is set up (or help set it up), Tripo (paid), or their own model files instead.`);
       const parts = [...new Set((Array.isArray(a.parts) ? a.parts : [a.parts]).map(x => String(x || '').toLowerCase()))].filter(k => l.parts[k]);
       if (!parts.length) throw new Error('parts: any of ' + Object.keys(l.parts).join(', '));
       const comfy = l.comfy && !l.comfy.installed && parts.some(k => !NO_COMFY.includes(k));
@@ -1179,7 +1182,7 @@ function studioMain() {
       await refreshEngines();
       const steps = normalizeSteps(a.steps);
       const eng = { model: a.engine || ui.engine, rig: a.rig_engine || ui.rigEngine };
-      if (!ENGINE_NAMES[eng.model]) throw new Error('engine: pixal3d, trellis or tripo');
+      if (!ENGINE_NAMES[eng.model]) throw new Error('engine: pixal3d, pixal3d-mlx (Mac), trellis or tripo');
       if (!RIG_NAMES[eng.rig]) throw new Error('rig_engine: skintokens, mixamo or tripo');
       showImages(jobs[0]);
       const hasKey = !!(engines && engines.tripo && engines.tripo.key);

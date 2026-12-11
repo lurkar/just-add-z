@@ -47,6 +47,7 @@ Three buttons above the 3D view show what a model is made of. **Edges** draws th
 - **Game-ready export.** Fewer polygons, smaller textures, root motion removed; GLB, FBX or USDZ.
 - **Claude in the loop.** A pane beside the chat shows what the studio is doing, and Claude can run every step for you: "make a model from this picture", "add a walk", "export it for Godot".
 - **Help getting started.** A second skill, `setup`, has Claude check what your PC can run, explain the engines and Tripo in plain words, and sort out a start that fails.
+- **Models on a Mac.** On Apple Silicon, an MLX build of Pixal3D can make a model from a picture — or from four views — on the Mac's own chip: [Pixal3D on Apple Silicon](#pixal3d-on-apple-silicon-mlx).
 
 ## What you need
 
@@ -56,7 +57,20 @@ Three buttons above the 3D view show what a model is made of. **Edges** draws th
 - The studio itself runs on any graphics card: NVIDIA, AMD or Intel.
 - For the free engines: an NVIDIA graphics card and disk space, about 86 GB for all of them or less for the parts you pick. Bones need 16 GB of graphics memory or more. Llama 3, which reads the words for motions, uses about 17 GB of it, or runs slower on the processor when there is less.
 - An AMD or Intel card, or no big graphics card? The free engines do not run on those. Tripo makes models and bones in the cloud, for a fee, and everything else in the studio works.
-- **A Mac (beta).** The studio itself runs on macOS: your own model files, Mixamo animations, creature motions, the motion check, effect sheets from the presets and exports. The free engines do not run on a Mac, because they need a Windows PC with an NVIDIA card, so the studio does not offer them there and downloads nothing. Tripo, for a fee, makes models and bones. Use Chrome or Edge: in Safari the studio opens, but on the test Mac it often could not save pictures or exports. The Mac version is new. It is tested on a cloud Mac with an Apple chip, in Chrome, but not yet by people on their own Macs: please [open an issue](https://github.com/lurkar/just-add-z/issues) if something breaks.
+- **A Mac (beta).** The studio itself runs on macOS: your own model files, Mixamo animations, creature motions, the motion check, effect sheets from the presets and exports. The free engines do not run on a Mac, because they need a Windows PC with an NVIDIA card — but see [Pixal3D on Apple Silicon](#pixal3d-on-apple-silicon-mlx), an MLX model engine that does. Tripo, for a fee, makes models and bones. Use Chrome or Edge: in Safari the studio opens, but on the test Mac it often could not save pictures or exports. The Mac version is new. It is tested on a cloud Mac with an Apple chip, in Chrome, but not yet by people on their own Macs: please [open an issue](https://github.com/lurkar/just-add-z/issues) if something breaks.
+
+### Pixal3D on Apple Silicon (MLX)
+
+The ComfyUI engines above are Windows builds for NVIDIA cards. This one runs on Apple Silicon instead: **Pixal3D (MLX)**, an MLX port of [Pixal3D](https://github.com/TencentARC/Pixal3D) that makes a textured GLB from one picture — or from four views, through Pixal3D's `*_mv` checkpoints with averaged multi-view conditioning — on the Mac's own GPU. On an M5 Pro with 64 GB of memory, one picture takes about 2.7 minutes and holds about 13 GB of unified memory.
+
+The studio does not download it or install it. It lives in its own folder (a project with a `scripts/pixal3d.py` entry point, its own Python environment and the Pixal3D weights), and the studio finds it and calls it:
+
+- The studio looks for the pipeline in the `mlx_dir` setting, then `STUDIO_MLX_DIR`, then `~/Development/hub/flux`. Point the setting at another folder to move it.
+- `local.pixal3d-mlx` in `api/engine/status` says whether the pieces are there (the pipeline script, its Python, the checkpoints, DINOv3 and NAF weights). Nothing is fetched behind the person's back: when it is not set up, the studio just says so.
+- One picture goes in as `--image`; four views (front, left, back, right) go as a views directory with a `transforms.json` describing the cameras. The result lands in the studio's inbox like any other model.
+- Four views use cameras 90 degrees apart at eye level, 20 degrees FOV — the rig Pixal3D's own multi-view example ships.
+
+The rest of the Mac story is unchanged: bones come from Mixamo or Tripo, and everything that is not a model engine works as it does anywhere.
 
 ## Install
 
@@ -192,7 +206,7 @@ NVIDIA Kimodo reads your words with Meta's Llama 3, and Meta gives access person
 Check that Python 3 runs as `python` or `py -3` in a terminal (`python3` on a Mac) and that Chrome or Edge is installed, then type `/3d` again. Or ask Claude: "why did Just Add Z not start?"
 
 **Does it work on a Mac or on Linux?**
-On a Mac: yes, as a beta, and without the free engines. The studio opens your own model files, fits Mixamo animations, makes creature motions and effect sheets from the presets, checks motions and exports. The free engines need a Windows PC with an NVIDIA graphics card, so on a Mac the studio does not offer them and downloads nothing; Tripo, for a fee, can make models and bones there. It needs Python 3 (`python3`) and works best with Chrome or Edge, where the studio opens in a window of its own. Without them it opens as a tab in Safari; on the test Mac, Safari often could not save pictures or exports, and the studio then says so. The Mac version is new: it is tested on a cloud Mac with an Apple chip, in Chrome, not yet by people on their own Macs, so please [say what breaks](https://github.com/lurkar/just-add-z/issues). Linux has not been tested. To try the studio on any system with nothing installed, open the [browser demo](https://justaddz.com/studio/?demo).
+On a Mac: yes, as a beta, and without the free engines. The studio opens your own model files, fits Mixamo animations, makes creature motions and effect sheets from the presets, checks motions and exports. The free engines need a Windows PC with an NVIDIA graphics card — for models, the [MLX engine](#pixal3d-on-apple-silicon-mlx) runs on Apple Silicon instead when it is set up. Tripo, for a fee, can make models and bones there. It needs Python 3 (`python3`) and works best with Chrome or Edge, where the studio opens in a window of its own. Without them it opens as a tab in Safari; on the test Mac, Safari often could not save pictures or exports, and the studio then says so. The Mac version is new: it is tested on a cloud Mac with an Apple chip, in Chrome, not yet by people on their own Macs, so please [say what breaks](https://github.com/lurkar/just-add-z/issues). Linux has not been tested. To try the studio on any system with nothing installed, open the [browser demo](https://justaddz.com/studio/?demo).
 
 **How do I update or remove it?**
 `claude plugin update just-add-z` updates it and `claude plugin uninstall just-add-z` removes it. Removing the plugin leaves the engines folder (`C:\3DStudio`) in place: delete it yourself to get the disk space back.

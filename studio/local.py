@@ -34,6 +34,9 @@ SYSTEM = "windows" if WIN else "mac" if MAC else "linux"
 # The free engines are Windows builds for NVIDIA cards (ComfyUI's portable build among them): on a Mac
 # or Linux they are not offered, and nothing is downloaded. The rest of the studio runs there.
 CAN_INSTALL = WIN
+# One engine runs on Apple Silicon anyway: an MLX build of Pixal3D, set up outside this plugin
+# (its own folder with scripts/pixal3d.py, its own Python environment and weights).
+MLX_KEY = "pixal3d-mlx"
 
 COMMON_3D = ["vae/trellis_2_shape_vae_bf16.safetensors", "vae/trellis_2_texture_vae_bf16.safetensors",
              "clip_vision/dino_v3_L_naf_fp32.safetensors", "geometry_estimation/moge_2_vitl_normal_fp16.safetensors",
@@ -50,7 +53,8 @@ MODELS = {
 SKIN_WEIGHTS = ["experiments/skin_vae_2_10_32768/last.ckpt",
                 "experiments/articulation_xl_quantization_256_token_4/grpo_1400.ckpt"]
 NAMES = {"pixal3d": "Pixal3D", "trellis": "TRELLIS.2", "views": "Pixal3D four views", "video": "Wan 2.2",
-         "pictures": "FLUX.2 klein", "skintokens": "SkinTokens", "kimodo": "Kimodo", "llama": "Llama 3 (reads Kimodo's words)"}
+         "pictures": "FLUX.2 klein", "skintokens": "SkinTokens", "kimodo": "Kimodo", "llama": "Llama 3 (reads Kimodo's words)",
+         "pixal3d-mlx": "Pixal3D (MLX)"}
 # Motions from words: NVIDIA Kimodo, with Llama 3 (through LLM2Vec) reading the words. Its models live in <engines>/hf-cache.
 KIMODO_MODEL = "nvidia/Kimodo-SOMA-RP-v1.2"
 LLAMA_REPO = "meta-llama/Meta-Llama-3-8B-Instruct"
@@ -101,6 +105,62 @@ def _p(*parts):
     return os.path.join(engines_dir(), *parts)
 
 
+# ---------------------------------------------------------------- Pixal3D on Apple Silicon (MLX)
+# The ComfyUI engines above are Windows builds for NVIDIA cards. On a Mac, the model engine runs
+# anyway: an MLX build of Pixal3D kept in its own project folder, with its own Python environment
+# and weights (nothing is downloaded by this studio; the setup skill knows how it is installed).
+# The one stable entry point there is scripts/pixal3d.py: one picture in, a textured GLB out.
+def mlx_dir():
+    """The folder of the MLX Pixal3D pipeline (settings mlx_dir, then STUDIO_MLX_DIR, then the usual place)."""
+    try:
+        with open(SETTINGS, "r", encoding="utf-8") as f:
+            d = json.load(f).get("mlx_dir")
+    except (OSError, ValueError, AttributeError):
+        d = None
+    d = d or os.environ.get("STUDIO_MLX_DIR") or os.path.join(os.path.expanduser("~"), "Development", "hub", "flux")
+    return os.path.abspath(os.path.expanduser(d))
+
+
+MLX_CKPTS = ["ss_flow_img_dit_1_3B_64_bf16.safetensors",
+             "slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+             "slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+             "slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors",
+             "shape_dec_next_dc_f16c32_fp16.safetensors",
+             "tex_dec_next_dc_f16c32_fp16.safetensors",
+             "ss_dec_conv3d_16l8_fp16.safetensors"]
+
+_mlx = {}
+
+
+def mlx_ready():
+    """What the MLX pipeline needs, checked on disk only (no model loads): {"ready", "missing", "dir"}."""
+    if "v" not in _mlx:
+        root = mlx_dir()
+        repo = os.path.join(root, "tools", "pixal3d-mlx-m3")
+        hf = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub",
+                          "models--TencentARC--Pixal3D", "snapshots")
+        ckpt = None
+        try:
+            for snap in sorted(os.listdir(hf), reverse=True):
+                c = os.path.join(hf, snap, "ckpts")
+                if all(os.path.isfile(os.path.join(c, f)) for f in MLX_CKPTS):
+                    ckpt = c
+                    break
+        except OSError:
+            pass
+        checks = {
+            "pipeline": os.path.isfile(os.path.join(root, "scripts", "pixal3d.py")),
+            "code": os.path.isfile(os.path.join(repo, "generate_pixal3d.py")),
+            "python": os.path.isfile(os.path.join(root, "tools", "pixal3d-mlx", ".venv-3d", "bin", "python")),
+            "checkpoints": ckpt is not None,
+            "dinov3": os.path.isfile(os.path.join(repo, "weights", "conditioners", "dinov3", "model.safetensors")),
+            "naf": os.path.isfile(os.path.join(repo, "weights", "conditioners", "naf", "model.safetensors")),
+        }
+        _mlx["v"] = {"ready": not [k for k, v in checks.items() if not v],
+                     "missing": [k for k, v in checks.items() if not v], "dir": root}
+    return _mlx["v"]
+
+
 def _comfy_python():
     return _p(COMFY_DIR, "python_embeded", "python.exe")
 
@@ -134,6 +194,8 @@ def has(key):
         return os.path.exists(_kimodo_python()) and _cached(KIMODO_MODEL, ["config.yaml", "model.safetensors"])
     if key == "llama":
         return _cached(LLAMA_REPO, LLAMA_FILES)
+    if key == MLX_KEY:
+        return mlx_ready()["ready"]
     return os.path.exists(_comfy_python()) and all(os.path.exists(_p("models", *m.split("/"))) for m in MODELS[key])
 
 
@@ -271,7 +333,8 @@ def status():
         "parts": SETUP_PARTS,
         "comfy_gb": COMFY_GB,
         "comfy": {"installed": os.path.exists(_comfy_python()), "running": comfy_running()},
-        **{k: {"installed": has(k), "name": NAMES[k]} for k in ("pixal3d", "trellis", "views", "video", "pictures", "skintokens", "kimodo", "llama")},
+        **{k: {"installed": has(k), "name": NAMES[k]} for k in ("pixal3d", "trellis", "views", "video", "pictures", "skintokens", "kimodo", "llama", MLX_KEY)},
+        "mlx": mlx_ready(),
         "setup": setup_progress(),
         "gpu": gpu(),
         "other_card": other_card(),
@@ -660,6 +723,129 @@ def generate(job, a, inbox, set_):
     path = comfy_fetch(files[-1], inbox, name)
     return {"path": path, "file": os.path.basename(path), "engine": "pixal3d" if use_views else engine,
             "views": list(views) if use_views else None, "seed": seed, "texture": tex, "faces": faces}
+
+
+# The MLX pipeline prints these as it goes; each stands for a step of the studio's job.
+MLX_STEPS = (("=== Multi-view mode", "Preparing the views", 4),
+             ("=== MoGe-2 Camera Estimation", "Estimating the camera", 6),
+             ("=== Loading DINOv3 backbone", "Reading the picture", 12),
+             ("=== Stage 1: Sparse Structure", "Sampling the structure", 22),
+             ("=== Stage 2a", "Sampling the shape (coarse)", 38),
+             ("=== Stage 2b", "Upsampling the shape", 46),
+             ("=== Stage 2c", "Sampling the shape (fine)", 54),
+             ("=== Stage 3: Decode Shape", "Decoding the shape", 62),
+             ("=== Mesh Extraction", "Extracting the mesh", 68),
+             ("=== Stage 4: Texture", "Sampling the texture", 74),
+             ("=== Stage 5: Texture Decode", "Decoding the texture", 82),
+             ("=== Stage 6: Texture Bake", "Baking the texture", 88),
+             ("  Saved:", "Saving the model", 96))
+
+
+# The four-view camera rig the MLX pipeline's multi-view mode expects (upstream
+# Pixal3D's shipped example rig): cameras orbit at eye level 90 degrees apart,
+# 20 degrees FOV, distance 3.119, Z-up world, camera looks at the origin. The
+# studio's slots map onto it front/left/back/right; "left" is the view showing
+# the character's own left side (the camera in world +X, since the front camera
+# sits in -Y and the character faces it).
+MLX_FOV = 0.3490658503988659
+MLX_RIG = {
+    "front": [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, -3.1192049980163574], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+    "left": [[0.0, 0.0, 1.0, 3.1192049980163574], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+    "back": [[-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 3.1192049980163574], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+    "right": [[0.0, 0.0, -1.0, -3.1192049980163574], [-1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+}
+
+
+def _mlx_views_dir(job, views):
+    """Writes the four-view input the MLX pipeline's --views-dir mode reads:
+    one transforms.json with the rig's cameras plus the pictures as views."""
+    work = os.path.join(os.path.dirname(SETTINGS), "cache", "mv-" + job["id"][:8])
+    os.makedirs(work, exist_ok=True)
+    frames = []
+    for i, (slot, path) in enumerate(views.items()):
+        ext = os.path.splitext(path)[1].lower() or ".png"
+        dst = os.path.join(work, f"view{i:02d}{ext}")
+        shutil.copyfile(path, dst)
+        frames.append({"file_path": os.path.basename(dst), "name": slot,
+                       "transform_matrix": MLX_RIG.get(slot, MLX_RIG["front"])})
+    with open(os.path.join(work, "transforms.json"), "w", encoding="utf-8") as f:
+        json.dump({"camera_angle_x": MLX_FOV, "mesh_scale": 1.0, "frames": frames}, f, indent=1)
+    return work
+
+
+def mlx_generate(job, a, inbox, set_):
+    """One picture in (or four views of one thing), a textured GLB out
+    (Pixal3D's MLX build, on Apple Silicon)."""
+    ready = mlx_ready()
+    if not ready["ready"]:
+        raise LocalError(f"{NAMES[MLX_KEY]} is not ready yet (missing: {', '.join(ready['missing'])}). "
+                         "Ask Claude in chat to set it up.")
+    views = a.get("views") if isinstance(a.get("views"), dict) else {}
+    views = {k: views[k] for k in VIEW_ORDER if views.get(k)}
+    use_views = len(views) >= 2
+    if use_views:
+        inputs = ["--views-dir", _mlx_views_dir(job, views)]
+    else:
+        image = views.get("front")
+        if not image:
+            images = a.get("images") or []
+            image = images[0] if images else None
+            if views and not image:  # a view other than the front was given
+                image = next(iter(views.values()), None)
+        if not image or not os.path.isfile(image):
+            raise LocalError("No picture to make a model from.")
+        inputs = ["--image", os.path.abspath(image)]
+    try:
+        tex = int(a.get("texture") or 2048)
+    except (TypeError, ValueError):
+        tex = 2048
+    tex = 1024 if tex <= 1024 else 2048 if tex <= 2048 else 4096
+    try:
+        faces = max(5000, min(1000000, int(a.get("faces") or 200000)))
+    except (TypeError, ValueError):
+        faces = 200000
+    seed = _int(a.get("seed"), 0) or random.randint(1, 2 ** 31 - 1)
+    name = str(a.get("name") or "model")
+    stem = re.sub(r"[^A-Za-z0-9 _()-]+", "_", name).strip()[:80] or "model"
+    out = os.path.join(inbox, stem + ".glb")
+    n = 2
+    while os.path.exists(out):
+        out = os.path.join(inbox, f"{stem} ({n}).glb")
+        n += 1
+    cmd = [sys.executable, os.path.join(ready["dir"], "scripts", "pixal3d.py"),
+           *inputs, "--out", out, "--texture-size", str(tex),
+           "--target-faces", str(faces), "--seed", str(seed), "--no-preview"]
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+    logpath = os.path.join(os.path.dirname(SETTINGS), "pixal3d-mlx.log")
+    set_(step="Starting Pixal3D (MLX)", progress=2)
+    code, start = None, time.time()
+    with open(logpath, "w", encoding="utf-8") as log:
+        proc = subprocess.Popen(cmd, cwd=ready["dir"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, text=True, bufsize=1, env=env)
+        step = "Starting Pixal3D (MLX)"
+        prognow = 4
+        try:
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                for head, text, prog in MLX_STEPS:  # the steps only ever move forward
+                    if line.startswith(head) and prog > 2:
+                        step, prognow = text, prog
+                        break
+                el = time.time() - start
+                set_(step=f"{step} ({int(el // 60)}:{int(el % 60):02d})", progress=prognow)
+                if job.get("cancel"):
+                    raise LocalError("Stopped.")
+            code = proc.wait()
+        finally:
+            if proc.poll() is None:
+                _kill(proc)
+    if job.get("cancel"):
+        raise LocalError("Stopped.")
+    if code != 0 or not os.path.exists(out):
+        raise LocalError("The MLX model engine could not make this model:\n" + _log_tail(logpath, 8))
+    return {"path": out, "file": os.path.basename(out), "engine": MLX_KEY, "seed": seed, "texture": tex,
+            "faces": faces, "views": list(views) if views else None, "seconds": round(time.time() - start, 1)}
 
 
 def video(job, a, inbox, set_):
@@ -1103,7 +1289,7 @@ def motion(job, a, inbox, set_):
             "on": "graphics card" if gpu else "processor"}
 
 
-RUNNERS = {("generate", "pixal3d"): generate, ("generate", "trellis"): generate,
+RUNNERS = {("generate", "pixal3d"): generate, ("generate", "trellis"): generate, ("generate", MLX_KEY): mlx_generate,
            ("video", "wan"): video, ("rig", "skintokens"): rig, ("picture", "flux"): picture,
            ("motion", "kimodo"): motion}
 

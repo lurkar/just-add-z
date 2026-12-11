@@ -6,7 +6,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const titled = s => String(s).replace(/(^|[\s_-])([a-z])/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()).trim();
 export const STEP_KEYS = ['model', 'rig', 'animate', 'export'];
 export const DEFAULT_ANIMS = ['idle', 'walk', 'run', 'slash'];
-export const LOCAL_MODELS = ['pixal3d', 'trellis'];
+export const LOCAL_MODELS = ['pixal3d', 'trellis', 'pixal3d-mlx'];
 export const LOCAL_RIGS = ['skintokens'];
 // How much detail a model made on this PC keeps (triangles, texture size in px).
 export const DETAIL = { draft: { faces: 60000, texture: 1024 }, standard: { faces: 200000, texture: 2048 }, high: { faces: 500000, texture: 4096 } };

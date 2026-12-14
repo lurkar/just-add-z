@@ -6,7 +6,7 @@ import { PRESETS, RAMP_NAMES } from './fxgen.js';
 import { ANCHORS, STYLES, FACINGS, DESTINATIONS } from './fxview.js';
 import { icon } from './icons.js';
 import { morph, fillRange, fillPct } from './dom.js';
-import { estimate, normalizeSteps } from './pipeline.js';
+import { saveKey, estimate, normalizeSteps, cloudPrices, describeCost, CLOUD_NAMES, isCloud } from './pipeline.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = n => Math.round(n || 0).toLocaleString('en-US');
@@ -25,11 +25,13 @@ const ENGINES = [
   ['pixal3d', 'Pixal3D · this PC, free'],
   ['trellis', 'TRELLIS.2 · this PC, free'],
   ['tripo', 'Tripo · cloud, paid'],
+  ['meshy', 'Meshy · cloud, paid'],
 ];
 const RIGGERS = [
   ['skintokens', 'SkinTokens · this PC, free'],
   ['mixamo', 'Mixamo · website, free'],
   ['tripo', 'Tripo · cloud, paid'],
+  ['meshy', 'Meshy · cloud, paid'],
 ];
 const FORMATS = [
   ['glb', 'GLB', 'Unity, Godot, Roblox, web'],
@@ -92,15 +94,15 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
       case 'redo': return dispatch({ type: 'redo' });
       case 'view': return dispatch({ type: 'view', key: n, value: v });
       case 'mixamo-site': return window.open('https://www.mixamo.com/', '_blank', 'noopener');
-      case 'generate-tripo': {
-        const pr = prices();
-        if (!confirm(`Make a 3D model with Tripo?\n\nThis uses about ${usd(pr.generate)} of your Tripo credit.`)) return;
+      case 'generate-cloud': {
+        const engine = state.engine;
+        if (!confirm(`Make a 3D model with ${CLOUD_NAMES[engine]}?\n\nThis uses about ${charge(engine, prices(engine).generate)}.`)) return;
         return dispatch({ type: 'generate', approved: true });
       }
       case 'auto': {
         const cost = autoCost();
-        if (cost > 0 && !confirm(`Make the model, add bones${state.rigEngine === 'tripo' ? ' and 4 animations (idle, walk, run, slash)' : ''}, then export it?\n\nThis uses about ${usd(cost)} of your Tripo credit.`)) return;
-        return dispatch({ type: 'auto', approved: cost > 0 });
+        if (cost && !confirm(`Make the model, add bones${isCloud(state.rigEngine) ? ' and 4 animations (idle, walk, run, slash)' : ''}, then export it?\n\nThis uses about ${cost}.`)) return;
+        return dispatch({ type: 'auto', approved: !!cost });
       }
       case 'make-pic': return dispatch({ type: 'makePicture', prompt: el.querySelector('#tbPicPrompt').value.trim() });
       case 'copy-to': return dispatch({ type: 'copyTo', dir: el.querySelector('#tbCopyTo').value.trim() });
@@ -117,21 +119,23 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
         if (!confirm(`Download and set up this free engine?\n\n${lines.join('\n')}\n\nAbout ${gb.toFixed(1)} GB from GitHub and Hugging Face into ${l.dir}. You can keep working while it downloads.${gated}`)) return;
         return dispatch({ type: 'engineSetup', parts });
       }
-      case 'rig-tripo': {
-        if (!confirm(`Add bones with Tripo?\n\nThis uses about ${usd(prices().rig)} of your Tripo credit.`)) return;
+      case 'rig-cloud': {
+        const engine = state.rigEngine;
+        if (!confirm(`Add bones with ${CLOUD_NAMES[engine]}?\n\nThis uses about ${charge(engine, prices(engine).rig)}.`)) return;
         return dispatch({ type: 'rig', approved: true });
       }
-      case 'tripo-anim': {
+      case 'cloud-anim': {
+        const engine = state.cloudRig;
         const names = [...el.querySelectorAll('input[data-tanim]:checked')].map(i => i.dataset.tanim);
         if (!names.length) return;
-        if (!confirm(`Add ${names.length} animation${names.length > 1 ? 's' : ''} (${names.join(', ')}) with Tripo?\n\nThis uses about ${usd(names.length * prices().animation)} of your Tripo credit.`)) return;
-        return dispatch({ type: 'tripoAnimate', names, approved: true });
+        if (!confirm(`Add ${names.length} animation${names.length > 1 ? 's' : ''} (${names.join(', ')}) with ${CLOUD_NAMES[engine]}?\n\nThis uses about ${charge(engine, names.length * prices(engine).animation)}.`)) return;
+        return dispatch({ type: 'cloudAnimate', engine, names, approved: true });
       }
-      case 'tripo-save': return saveTripoKey(el.querySelector('#tbTripoKey'));
-      case 'tripo-forget':
-        if (!confirm('Remove the saved Tripo API key from this computer?')) return;
-        return saveTripoKey({ value: '' }, true);
-      case 'tripo-balance': return dispatch({ type: 'engineBalance' });
+      case 'cloud-save': return saveCloudKey(state.engine, el.querySelector('#tbCloudKey'));
+      case 'cloud-forget':
+        if (!confirm(`Remove the saved ${CLOUD_NAMES[state.engine]} API key from this computer?`)) return;
+        return saveCloudKey(state.engine, null, true);
+      case 'cloud-balance': return dispatch({ type: 'engineBalance', engine: state.engine });
       case 'pipe-stop': return dispatch({ type: 'pipeStop' });
       case 'pipe-clear': return dispatch({ type: 'pipeClear' });
       case 'fx-sel': return dispatch({ type: 'fxSel', index: +v });
@@ -156,19 +160,18 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     }
   });
 
-  const prices = () => (state && state.engines && state.engines.tripo && state.engines.tripo.prices) || { generate: 0.3, rig: 0.25, animation: 0.1 };
-  const autoCost = () => estimate(prices(), 1, normalizeSteps({ model: true, rig: true }), { model: state.engine, rig: state.rigEngine });
+  const prices = engine => cloudPrices(state.engines, engine);
+  const charge = (engine, amount) => engine === 'meshy' ? `${Number(amount)} Meshy credits` : usd(amount);
+  const autoCost = () => describeCost(estimate(state.engines, 1, normalizeSteps({ model: true, rig: true }), { model: state.engine, rig: state.rigEngine }));
   const localInfo = () => (state && state.engines && state.engines.local) || null;
   // On a Mac or Linux the free engines cannot run: their choices say where they do.
   const here = list => (localInfo() && localInfo().can_install === false ? list.map(([k, label]) => [k, label.replace('this PC, free', 'Windows with NVIDIA only')]) : list);
   const isLocal = key => { const l = localInfo(); return !!(l && l[key] && l[key].installed); };
-  async function saveTripoKey(input, forget) {
+  async function saveCloudKey(engine, input, forget) {
     const key = input ? String(input.value || '').trim() : '';
     if (!forget && !key) return;
     try {
-      const r = await fetch('/api/engine/key', { method: 'POST', headers: { 'X-Studio': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Could not save the key.');
+      await saveKey(key, engine);
       if (input && input.value) input.value = '';
       dispatch({ type: 'engineRefresh' });
     } catch (err) { alert(err.message); }
@@ -206,7 +209,7 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
 
   el.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'tbMotion' && !state.motionJob) dispatch({ type: 'kimodo', text: e.target.value.trim() });
-    if (e.key === 'Enter' && e.target.id === 'tbTripoKey') saveTripoKey(e.target);
+    if (e.key === 'Enter' && e.target.id === 'tbCloudKey') saveCloudKey(state.engine, e.target);
     if (e.key === 'Enter' && e.target.id === 'tbCopyTo') dispatch({ type: 'copyTo', dir: e.target.value.trim() });
     if (e.key === 'Enter' && e.target.id === 'tbPicPrompt' && !state.picJob) dispatch({ type: 'makePicture', prompt: e.target.value.trim() });
     if (e.key === 'Enter' && e.target.id === 'tbFxPrompt' && !(state.fx && state.fx.video && state.fx.video.running)) dispatch({ type: 'fxVideo', prompt: e.target.value.trim() });
@@ -277,14 +280,13 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     const slots = (s.source === 'four'
       ? `<div class="slots">${slot('front', 'Front')}${slot('back', 'Back')}${slot('left', 'Left')}${slot('right', 'Right')}</div>`
       : `<div class="slots">${slot('one', 'Your picture', true)}</div>`) + picTips();
-    const tripo = s.engine === 'tripo';
-    const tk = s.engines && s.engines.tripo && s.engines.tripo.key;
-    const pr = prices(), busy = s.pipe && s.pipe.running ? ' disabled' : '';
+    const cloud = isCloud(s.engine), key = s.engines?.[s.engine]?.key;
+    const busy = s.pipe && s.pipe.running ? ' disabled' : '';
     let out = pipeCard();
     let make;
     if (demo) out += demoIntro();
-    if (tripo) {
-      make = tripoBox() + (tk ? `<button class="go" data-a="generate-tripo"${busy}>Generate 3D model · about ${usd(pr.generate)}</button>` + autoButton(busy) : '');
+    if (cloud) {
+      make = cloudBox(s.engine) + (key ? `<button class="go" data-a="generate-cloud"${busy}>Generate 3D model · about ${charge(s.engine, prices(s.engine).generate)}</button>` + autoButton(busy) : '');
     } else if (isLocal(s.engine)) {
       make = `<label class="l">Detail</label>${seg([['draft', 'Draft', 'About 60,000 triangles, 1K textures'], ['standard', 'Standard', 'About 200,000 triangles, 2K textures'], ['high', 'High', 'About 500,000 triangles, 4K textures']], s.quality, v => `data-a="set" data-n="quality" data-v="${v}"`)}
         <button class="go" data-a="generate"${busy}>Generate 3D model · free</button>${autoButton(busy)}
@@ -391,25 +393,28 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
 
   function autoButton(busy) {
     const cost = autoCost();
-    const label = state.rigEngine === 'tripo' ? 'Make, rig, animate and export' : state.rigEngine === 'mixamo' ? 'Make it and get it ready for Mixamo' : 'Make, rig and export';
-    return `<button class="btn wide" data-a="auto"${busy}>${label} · ${cost > 0 ? 'about ' + usd(cost) : 'free'}</button>`;
+    const label = isCloud(state.rigEngine) ? 'Make, rig, animate and export' : state.rigEngine === 'mixamo' ? 'Make it and get it ready for Mixamo' : 'Make, rig and export';
+    return `<button class="btn wide" data-a="auto"${busy}>${label} · ${cost ? 'about ' + cost : 'free'}</button>`;
   }
 
-  function tripoBox() {
+  function cloudBox(engine) {
     if (demo) return demoNote();
-    const t = state.engines && state.engines.tripo, pr = prices();
+    const t = state.engines?.[engine], pr = prices(engine), name = CLOUD_NAMES[engine];
     if (!t) return '<div class="note">Checking the engine…</div>';
+    const priceNote = `${name} charges about ${charge(engine, pr.generate)} a model, ${charge(engine, pr.rig)} for bones and ${charge(engine, pr.animation)} an animation; every paid step asks you first.`;
     if (t.key) {
-      const bal = state.balance ? `${usd(state.balance.amount != null ? state.balance.amount : (state.balance.balance || 0) / 100)}` : '—';
-      return `<div class="kv"><span>Tripo key</span><b>saved (${esc(t.hint || '')})${t.test ? ' · test server' : ''}</b></div>
+      const b = state.balances?.[engine];
+      const bal = b ? charge(engine, engine === 'meshy' ? b.balance : b.amount ?? (b.balance || 0) / 100) : '—';
+      return `<div class="kv"><span>${name} key</span><b>configured (${esc(t.hint || '')})${t.test ? ' · test server' : ''}</b></div>
         <div class="kv"><span>Balance</span><b>${bal}</b></div>
-        <div class="btns"><button class="btn" data-a="tripo-balance">Check balance</button><button class="btn" data-a="tripo-forget">Remove key</button></div>
-        <div class="note">Tripo prices (Nov 2026): about ${usd(pr.generate)} a model, ${usd(pr.rig)} for bones, ${usd(pr.animation)} an animation. Every paid step asks you first.</div>`;
+        <div class="btns"><button class="btn" data-a="cloud-balance">Check balance</button><button class="btn" data-a="cloud-forget">Remove saved key</button></div>
+        <div class="note">${priceNote}</div>`;
     }
-    return `<label class="l">Your Tripo API key</label>
-      <input type="password" id="tbTripoKey" placeholder="tsk_…" autocomplete="off" spellcheck="false">
-      <div class="btns"><button class="btn" data-a="tripo-save">Save key</button><a class="btn" href="https://developers.tripo3d.ai/en" target="_blank" rel="noopener">Get a key</a></div>
-      <div class="note">The key stays on this computer (in the studio's own settings file) and is never shown again. Tripo charges about ${usd(pr.generate)} a model, ${usd(pr.rig)} for bones and ${usd(pr.animation)} an animation; every paid step asks you first.</div>`;
+    const url = engine === 'meshy' ? 'https://www.meshy.ai/developers' : 'https://developers.tripo3d.ai/en';
+    return `<label class="l" for="tbCloudKey">Your ${name} API key</label>
+      <input type="password" id="tbCloudKey" placeholder="${engine === 'meshy' ? 'msy_…' : 'tsk_…'}" autocomplete="off" spellcheck="false">
+      <div class="btns"><button class="btn" data-a="cloud-save">Save key</button><a class="btn" href="${url}" target="_blank" rel="noopener">Get a key</a></div>
+      <div class="note">The key is saved in the studio's own settings file and is never shown again. ${priceNote}</div>`;
   }
 
   function pipeCard() {
@@ -425,7 +430,9 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
         </div></div>`;
     }).join('');
     return sec(p.running ? 'Automatic pipeline · working' : 'Automatic pipeline',
-      rows + (p.engine === 'tripo' || p.rigEngine === 'tripo' || p.cost > 0 ? `<div class="kv"><span>Tripo credit used</span><b>${usd(p.cost)}</b></div>` : '<div class="kv"><span>Cost</span><b>free · this PC</b></div>') +
+      rows + (p.engine === 'tripo' || p.rigEngine === 'tripo' ? `<div class="kv"><span>Tripo credit used</span><b>${usd(p.cost)}</b></div>` : '') +
+      (p.engine === 'meshy' || p.rigEngine === 'meshy' ? `<div class="kv"><span>Meshy credits used</span><b>${p.meshyCredits}</b></div>` : '') +
+      (!isCloud(p.engine) && !isCloud(p.rigEngine) ? '<div class="kv"><span>Cost</span><b>free · this PC</b></div>' : '') +
       (p.note && !p.running ? `<div class="note" style="margin-top:0">${esc(p.note)}</div>` : '') +
       `<div class="btns">${p.running ? '<button class="btn" data-a="pipe-stop">Stop after this step</button>' : '<button class="btn" data-a="pipe-clear">Clear</button>'}</div>`);
   }
@@ -444,11 +451,12 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
     } else {
       out = sec('Skeleton', `<div class="note" style="margin-top:0">This model has no skeleton yet. Add one to animate it.</div>`);
     }
-    const tk = s.engines && s.engines.tripo && s.engines.tripo.key;
+    const key = s.engines?.[s.rigEngine]?.key;
     const off = m.bones || (s.pipe && s.pipe.running) ? ' disabled' : '';
     let how;
-    if (s.rigEngine === 'tripo') {
-      how = tk ? `<button class="go" data-a="rig-tripo"${off}>Add bones with Tripo · about ${usd(prices().rig)}</button>` : '<div class="note">Add your Tripo API key first (Model tab, Engine: Tripo).</div>';
+    if (isCloud(s.rigEngine)) {
+      const engine = s.rigEngine, name = CLOUD_NAMES[engine];
+      how = key ? `<button class="go" data-a="rig-cloud"${off}>Add bones with ${name} · about ${charge(engine, prices(engine).rig)}</button>` : `<div class="note">Add your ${name} API key first (Model tab, Engine: ${name}).</div>`;
     } else if (s.rigEngine === 'mixamo') {
       how = `<button class="go" data-a="rig">Open mixamo.com</button>
         <div class="note">Export the model as FBX, upload it at mixamo.com (Upload Character), then drop the rigged FBX back here.</div>`;
@@ -484,13 +492,14 @@ export function mountToolbox(el, { dispatch, files, isWindow = false }) {
         `<div class="chips">${s.suggestions.map(x => `<a href="${esc(mixamoUrl(x.query || x.label))}" target="_blank" rel="noopener" title="${esc(x.why || 'Search Mixamo')}">${esc(x.label)}</a>`).join('')}</div>
          <div class="note">Opens Mixamo (free Adobe account). Download as FBX, then drop it here. Ask Claude in chat for ideas that fit your character.</div>`);
     }
-    if (s.tripoRig) {
-      const pres = (s.engines && s.engines.tripo && s.engines.tripo.presets) || ['idle', 'walk', 'run', 'jump', 'slash', 'shoot', 'hurt', 'fall', 'turn', 'climb', 'dive'];
+    if (s.cloudRig) {
+      const engine = s.cloudRig, name = CLOUD_NAMES[engine];
+      const pres = s.engines?.[engine]?.presets || [];
       const have = new Set(v.clips.map(c => c.name.toLowerCase()));
-      out += sec('Tripo animations',
+      out += sec(`${name} animations`,
         `<div class="checks">${pres.map(n => `<label class="ck${have.has(n) ? ' had' : ''}"><input type="checkbox" data-tanim="${esc(n)}"${have.has(n) ? ' disabled' : ''}> ${esc(n)}</label>`).join('')}</div>
-         <div class="btns"><button class="btn" data-a="tripo-anim"${s.pipe && s.pipe.running ? ' disabled' : ''}>Add the ticked ones</button></div>
-         <div class="note">This model was rigged by Tripo, so its preset animations fit it exactly. About ${usd(prices().animation)} each.</div>`);
+         <div class="btns"><button class="btn" data-a="cloud-anim"${s.pipe && s.pipe.running ? ' disabled' : ''}>Add the ticked ones</button></div>
+         <div class="note">This model was rigged by ${name}, so its preset animations fit it. About ${charge(engine, prices(engine).animation)} each.</div>`);
     }
     if (m.bones && m.humanoid < 15) {
       const c = m.creature;

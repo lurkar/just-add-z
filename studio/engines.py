@@ -1,6 +1,6 @@
 """3D engines for Just Add Z.
 
-Tripo (cloud): makes a model from one picture or several views, adds bones,
+Tripo and Meshy (cloud): make a model from one picture or several views, add bones,
 and puts preset animations on it. It uses the person's own API key, kept in
 settings.json in the studio's data folder (STUDIO_DATA, else next to this
 file) and never sent back to the page. Each paid
@@ -12,6 +12,7 @@ live in local.py; jobs for them go through the same list, view and cancel.
 
 Python standard library only. STUDIO_TRIPO_BASE points it at a test server.
 """
+import base64
 import json
 import os
 import re
@@ -26,9 +27,16 @@ import uuid
 import local
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+VERSION = "0.5.0"
 SETTINGS = os.path.join(os.path.abspath(os.environ.get("STUDIO_DATA") or ROOT), "settings.json")
 DEFAULT_BASE = "https://openapi.tripo3d.ai/v3"
 TRIPO = os.environ.get("STUDIO_TRIPO_BASE", DEFAULT_BASE).rstrip("/")
+MESHY = "https://api.meshy.ai/openapi/v2"
+MESHY_AGENT = "just-add-z/" + VERSION
+MESHY_MODELS = {"ai_model": "latest", "texture_model": "meshy-7"}
+MESHY_PRICES = {"generate": 30, "rig": 5, "animation": 3}
+MESHY_PRESETS = {"idle": 0, "walk": 1, "run": 14, "slash": 97}
+CLOUD = {"tripo": "Tripo", "meshy": "Meshy"}
 GEN_MODEL = "v3.1-20260211"
 RIG_MODEL = "v3.0-20260909"
 # US dollars per task with standard texture, from developers.tripo3d.ai/en/pricing (read 2026-11-30).
@@ -66,28 +74,33 @@ def save_settings(d):
     os.replace(tmp, SETTINGS)
 
 
-def tripo_key():
-    return (load_settings().get("tripo_key") or os.environ.get("TRIPO_API_KEY") or "").strip()
+def cloud_key(engine):
+    return (load_settings().get(engine + "_key") or os.environ.get(engine.upper() + "_API_KEY") or "").strip()
 
 
-def set_key(value):
+def set_key(value, engine="tripo"):
+    if engine not in CLOUD:
+        raise ValueError("API key engine: tripo or meshy.")
     value = str(value or "").strip()
     d = load_settings()
     if not value:
-        d.pop("tripo_key", None)
+        d.pop(engine + "_key", None)
     else:
         if len(value) < 12 or len(value) > 300 or re.search(r"\s", value):
-            raise ValueError("That does not look like a Tripo API key.")
-        d["tripo_key"] = value
+            raise ValueError(f"That does not look like a {CLOUD[engine]} API key.")
+        d[engine + "_key"] = value
     save_settings(d)
     return status()
 
 
 def status():
-    k = tripo_key()
+    def key_status(engine, prices, presets):
+        k = cloud_key(engine)
+        return {"key": bool(k), "hint": ("…" + k[-4:]) if k else None, "prices": prices, "presets": presets}
+
     return {
-        "tripo": {"key": bool(k), "hint": ("…" + k[-4:]) if k else None, "prices": PRICES, "presets": BIPED,
-                  "test": TRIPO != DEFAULT_BASE},
+        "tripo": {**key_status("tripo", PRICES, BIPED), "test": TRIPO != DEFAULT_BASE},
+        "meshy": key_status("meshy", MESHY_PRICES, list(MESHY_PRESETS)),
         "local": local.status(),
     }
 
@@ -99,7 +112,7 @@ def estimate(models=1, rig=True, animations=0):
 
 # ---------------------------------------------------------------- Tripo calls
 def _call(method, path, body=None, raw=None, ctype=None, timeout=90):
-    k = tripo_key()
+    k = cloud_key("tripo")
     if not k:
         raise EngineError("No Tripo API key yet. Add yours in Just Add Z: Model tab, engine Tripo.")
     headers = {"Authorization": "Bearer " + k, "Accept": "application/json"}
@@ -190,10 +203,10 @@ def _wait(job, tid, step, lo, hi, limit=1500):
         time.sleep(2.5)
 
 
-def _download(url, folder, stem):
-    local_test = TRIPO.startswith("http://127.0.0.1") and str(url).startswith("http://127.0.0.1")
+def _download(url, folder, stem, engine="tripo"):
+    local_test = engine == "tripo" and TRIPO.startswith("http://127.0.0.1") and str(url).startswith("http://127.0.0.1")
     if not isinstance(url, str) or not (url.startswith("https://") or local_test):
-        raise EngineError("Tripo returned no model to download.")
+        raise EngineError(f"{CLOUD[engine]} returned no model to download.")
     ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
     ext = ext if ext in (".glb", ".fbx", ".gltf") else ".glb"
     stem = re.sub(r"[^A-Za-z0-9 _()-]+", "_", stem).strip()[:80] or "model"
@@ -203,13 +216,18 @@ def _download(url, folder, stem):
     while os.path.exists(path):
         path = os.path.join(folder, f"{stem} ({n}){ext}")
         n += 1
-    req = urllib.request.Request(url, headers={"User-Agent": "3DStudio"})
+    req = urllib.request.Request(url, headers={"User-Agent": MESHY_AGENT if engine == "meshy" else "3DStudio"})
     with urllib.request.urlopen(req, timeout=300) as r, open(path, "wb") as f:
         shutil.copyfileobj(r, f)
     return path
 
 
-def balance():
+def balance(engine="tripo"):
+    if engine == "meshy":
+        d, _ = _meshy_call("GET", "/balance")
+        return {"balance": d.get("balance"), "currency": "credits"}
+    if engine != "tripo":
+        raise EngineError("Balance engine: tripo or meshy.")
     d = _call("GET", "/account/balance")
     return {"balance": d.get("balance"), "amount": d.get("balance_amount"), "currency": d.get("currency", "USD")}
 
@@ -301,10 +319,142 @@ def _animate(job, a, inbox):
     return {"files": results}
 
 
+# ---------------------------------------------------------------- Meshy calls
+def _meshy_call(method, path, body=None, base=MESHY):
+    key = cloud_key("meshy")
+    if not key:
+        raise EngineError("No Meshy API key yet. Add yours in Just Add Z: Model tab, engine Meshy.")
+    headers = {"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": MESHY_AGENT}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=240) as r:
+            result = json.load(r)
+            retry = r.headers.get("Retry-After", "5")
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.load(e)
+        except ValueError:
+            err = {}
+        msg = (err.get("message") if isinstance(err, dict) else None) or f"HTTP {e.code}"
+        if e.code == 401:
+            msg = "it did not accept the API key (401). Check the key in Just Add Z."
+        elif e.code == 402:
+            msg = "there is not enough credit. Check your balance at meshy.ai/developers."
+        raise EngineError("Meshy: " + str(msg).replace(key, "[hidden]"))
+    except urllib.error.URLError as e:
+        raise EngineError(f"Could not reach Meshy ({e.reason}). Check the internet connection.")
+    except ValueError:
+        raise EngineError("Meshy sent an answer Just Add Z does not understand.")
+    if not isinstance(result, dict):
+        raise EngineError("Meshy sent an answer Just Add Z does not understand.")
+    return result, int(retry) if retry.isdecimal() else 5
+
+
+def _meshy_task(job, endpoint, body, step, lo=5, hi=92):
+    if job.get("cancel"):
+        raise EngineError("Stopped.")
+    task, retry = _meshy_call("POST", endpoint, body)
+    tid = task.get("id")
+    if not tid:
+        raise EngineError("Meshy: no task id came back.")
+    deadline = time.monotonic() + 1500
+    while True:
+        if job.get("cancel"):
+            raise EngineError("Stopped locally. A submitted Meshy task may still use credits.")
+        prog = max(0, min(100, int(task.get("progress") or 0)))
+        _set(job, step=step, progress=round(lo + (hi - lo) * prog / 100))
+        state = task.get("status")
+        if state == "SUCCEEDED":
+            with lock:
+                job["credits"] += task.get("consumed_credits") or 0
+            return tid, task.get("output") or {}
+        if state not in ("PENDING", "IN_PROGRESS"):
+            why = (task.get("task_error") or {}).get("message") or state or "no status"
+            raise EngineError(f"Meshy: {why}")
+        wait_until = time.monotonic() + max(1, retry)
+        while time.monotonic() < wait_until:
+            if job.get("cancel"):
+                raise EngineError("Stopped locally. A submitted Meshy task may still use credits.")
+            if time.monotonic() >= deadline:
+                raise EngineError("Meshy took longer than 25 minutes. Check the task on Meshy before retrying.")
+            time.sleep(min(1, max(0, wait_until - time.monotonic())))
+        task, retry = _meshy_call("GET", "/tasks/" + urllib.parse.quote(tid, safe=""))
+
+
+def _meshy_data_uri(path, model=False):
+    mime = ({".glb": "model/gltf-binary"} if model else
+            {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"})
+    ctype = mime.get(os.path.splitext(path)[1].lower())
+    if not ctype:
+        raise EngineError("Meshy needs a GLB model." if model else "Meshy needs a PNG, JPEG or WebP picture.")
+    limit = 100 if model else 20
+    with open(path, "rb") as f:
+        data = f.read(limit * 1024 * 1024 + 1)
+    if len(data) > limit * 1024 * 1024:
+        raise EngineError(f"{os.path.basename(path)} is too large for Meshy (up to {limit} MB).")
+    return "data:" + ctype + ";base64," + base64.b64encode(data).decode("ascii")
+
+
+def _meshy_generate(job, a, inbox):
+    name = str(a.get("name") or "model")
+    views = a.get("views") if isinstance(a.get("views"), dict) else None
+    body = {**MESHY_MODELS, "should_texture": True, "enable_pbr": True,
+            "should_remesh": True, "target_polycount": 100000, "target_formats": ["glb"]}
+    if views:
+        pictures = [views[k] for k in ("front", "left", "back", "right") if views.get(k)]
+        if not views.get("front") or len(pictures) < 2:
+            raise EngineError("Several views need at least the front and one more.")
+        endpoint, field, value = "/multi-image-to-3d", "image_urls", [_meshy_data_uri(p) for p in pictures]
+    else:
+        images = a.get("images") or []
+        if not images:
+            raise EngineError("No picture to make a model from.")
+        endpoint, field, value = "/image-to-3d", "image_url", _meshy_data_uri(images[0])
+    tid, out = _meshy_task(job, endpoint, {**body, field: value}, "Making the model")
+    _set(job, step="Downloading the model", progress=95)
+    path = _download((out.get("model_urls") or {}).get("glb"), inbox, name, "meshy")
+    return {"path": path, "file": os.path.basename(path), "task_id": tid}
+
+
+def _meshy_rig(job, a, inbox):
+    name = str(a.get("name") or "model")
+    if a.get("task_id"):
+        body = {"input_task_id": a["task_id"]}
+    elif a.get("path"):
+        body = {"model_url": _meshy_data_uri(a["path"], model=True)}
+    else:
+        raise EngineError("Nothing to rig: no model.")
+    tid, out = _meshy_task(job, "/rigging", {**body, "animation_type": "biped"}, "Adding bones")
+    _set(job, step="Downloading the rigged model", progress=95)
+    path = _download(out.get("rigged_character_glb_url"), inbox, name + " rigged", "meshy")
+    return {"path": path, "file": os.path.basename(path), "task_id": tid, "rig_type": "biped"}
+
+
+def _meshy_animate(job, a, inbox):
+    rig = a.get("rig_task_id")
+    if not rig:
+        raise EngineError("Meshy animations need a model rigged by Meshy.")
+    names = [n for n in preset_names(a.get("animations")) if n in MESHY_PRESETS]
+    if not names:
+        raise EngineError("No animation Meshy knows. Choose from: " + ", ".join(MESHY_PRESETS))
+    name = str(a.get("name") or "model")
+    body = {"rig_task_id": rig, "action_ids": [MESHY_PRESETS[n] for n in names]}
+    tid, out = _meshy_task(job, "/animations", body, "Animating: " + ", ".join(names))
+    _set(job, step="Downloading animations", progress=95)
+    path = _download(out.get("animation_glb_url"), inbox, f"{name} {' '.join(names)}", "meshy")
+    return {"files": [{"path": path, "file": os.path.basename(path), "names": names, "task_id": tid}]}
+
+
 def _run(job, kind, a, inbox, local_fn=None):
     try:
         if local_fn:
             result = local.run(local_fn, job, a, inbox, lambda **kw: _set(job, **kw))
+        elif job["engine"] == "meshy":
+            result = {"generate": _meshy_generate, "rig": _meshy_rig, "animate": _meshy_animate}[kind](job, a, inbox)
         else:
             result = {"generate": _generate, "rig": _rig, "animate": _animate}[kind](job, a, inbox)
         _set(job, status="done", progress=100, step="Done", result=result)
@@ -323,12 +473,12 @@ def start(kind, args, inbox):
     if engine in LOCAL:
         local_fn = local.runner(kind, engine)
         args = dict(args, engine=engine)  # the runner reads which engine from its arguments
-    elif engine != "tripo":
-        raise ValueError(f"Unknown engine '{engine}'. Engines: pixal3d, trellis, tripo (models); skintokens, tripo (bones); wan (effect video); kimodo (motions from words).")
+    elif engine not in CLOUD:
+        raise ValueError(f"Unknown engine '{engine}'. Engines: pixal3d, trellis, tripo, meshy (models); skintokens, tripo, meshy (bones); wan (effect video); kimodo (motions from words).")
     elif kind in ("video", "picture", "motion"):
         raise ValueError("Effect videos, pictures and motions from words are made on this PC: engine wan, flux or kimodo.")
-    elif not tripo_key():
-        raise ValueError("No Tripo API key yet. Add yours in Just Add Z: Model tab, engine Tripo.")
+    elif not cloud_key(engine):
+        raise ValueError(f"No {CLOUD[engine]} API key yet. Add yours in Just Add Z: Model tab, engine {CLOUD[engine]}.")
     job = {"id": uuid.uuid4().hex, "kind": kind, "engine": engine, "local": bool(local_fn), "status": "running",
            "step": "Starting", "progress": 0, "error": None, "result": None, "credits": 0.0, "cancel": False,
            "started": time.time()}

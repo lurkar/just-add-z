@@ -409,7 +409,7 @@ for (const shown of [1, 0]) {
 // Stands in for a new person's PC: no engines yet, no Tripo key, Codex used before, a game folder open.
 function newcomer(
   on: (event: string, hook: (...a: any[]) => unknown) => unknown,
-  opts: { setup?: string; dismiss?: boolean; noCard?: boolean; otherCard?: { name: string; kind: string; note: string }; connector?: boolean; answers: Record<string, (labels: string[]) => string> },
+  opts: { setup?: string; dismiss?: boolean; noCard?: boolean; otherCard?: { name: string; kind: string; note: string }; connector?: boolean; offersMeshy?: boolean; answers: Record<string, (labels: string[]) => string> },
 ): { asked: { header: string; question: string; labels: string[] }[]; posts: { path: string; body: string }[]; stored: Record<string, unknown> } {
   const seen = { asked: [] as { header: string; question: string; labels: string[] }[], posts: [] as { path: string; body: string }[], stored: {} as Record<string, unknown> }
   const json = (o: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(o) } })
@@ -444,6 +444,7 @@ function newcomer(
     if (path === '/api/engine/status')
       return json({
         tripo: { key: false, prices: { generate: 0.3, rig: 0.25, animation: 0.1 } },
+        ...(opts.offersMeshy ? { meshy: { key: false, prices: { generate: 30, rig: 5, animation: 3 } } } : {}),
         local: { dir: 'C:\\3DStudio', parts: PARTS, comfy_gb: 2.1, comfy: none, pixal3d: none, views: none, trellis: none, video: none, pictures: none, skintokens: none, kimodo: none, llama: none, setup: null, gpu: opts.noCard || opts.otherCard ? null : { name: 'Test card', mb: 24564 }, other_card: opts.otherCard ? { name: opts.otherCard.name, kind: opts.otherCard.kind } : null, gpu_note: opts.otherCard?.note ?? null },
       })
     if (path === '/api/settings') return json({ ok: true, copy_to: '' })
@@ -521,6 +522,18 @@ test('once set up, /3d asks nothing, and /3d setup asks again', async ($, on) =>
   await $.command.run({ command: '3d', args: 'setup' } as never)
   expect(seen.asked[0]?.header).toBe('Engines')
   expect(seen.posts.some(p => p.path === '/api/engine/setup')).toBe(false)
+})
+
+test('choosing Meshy selects both cloud engines and directs the person to enter the key in the studio', async ($, on) => {
+  const seen = newcomer(on as never, {
+    offersMeshy: true,
+    answers: { Engines: () => 'none', Meshy: labels => labels[1] ?? '', Exports: () => 'No copies', Codex: () => 'No' },
+  })
+  await $.session.start({ cwd: 'C:/game', surface: 'desktop', isInteractive: true })
+  const ran = await $.command.run({ command: '3d', args: '' } as never)
+  expect(seen.asked.find(a => a.header === 'Meshy')?.question).toContain('never into the chat')
+  expect(String(ran.text ?? '')).toContain("Meshy: paste your key in the studio's Model tab.")
+  expect(seen.posts.some(p => p.path === '/api/command' && p.body.includes('"model":"meshy","rig":"meshy"'))).toBe(true)
 })
 
 test('a dismissed question skips the rest and says how to see them again', async ($, on) => {

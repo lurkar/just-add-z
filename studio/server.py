@@ -46,7 +46,7 @@ DATA = os.path.abspath(os.environ.get("STUDIO_DATA") or ROOT)
 
 import engines  # noqa: E402  (after STUDIO_DATA is set)
 
-VERSION = "0.5.0"
+VERSION = engines.VERSION
 EXPORTS = os.path.join(DATA, "exports")
 INBOX = os.path.join(DATA, "inbox")
 CACHE = os.path.join(DATA, "cache")
@@ -403,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200 if j else 404, j or {"error": "no such job"})
         if path == "/api/engine/balance":
             try:
-                return self.send_json(200, engines.balance())
+                return self.send_json(200, engines.balance(self.query().get("engine", "tripo")))
             except engines.EngineError as e:
                 return self.send_json(400, {"error": str(e)})
         if path == "/api/settings":
@@ -573,7 +573,8 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.copyfile(src, dst)
                 return self.send_json(200, {"ok": True, "path": dst})
             if path == "/api/engine/key":
-                return self.send_json(200, {"ok": True, **engines.set_key(self.read_json().get("key", ""))})
+                data = self.read_json()
+                return self.send_json(200, {"ok": True, **engines.set_key(data.get("key", ""), data.get("engine", "tripo"))})
             if path == "/api/engine/job":
                 data = self.read_json()
                 return self.send_json(200, {"ok": True, "id": engines.start(data.get("kind"), data.get("args") or {}, INBOX)})

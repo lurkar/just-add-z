@@ -50,13 +50,13 @@ const TOOL_DESCRIPTION = [
   '- view {dir front|back|left|right|top|bottom}, frame, shading {mode solid|material|wire}, bones/grid/shadows {on}, controls {mode blender|simple}, tool {name select|translate|rotate|scale}, select {on}.',
   '- undo, redo. suggest {items [{label, query, why}], note}: shows Mixamo search chips in the Animate tab, for animations that fit this character. step {tab model|rig|animate|fx|export}, toast {text}, toolbox {mode dock|float|window|hidden}.',
   '- set_image {path, slot?}: put a picture in the Model tab (slot one, or front|left|back|right for four views).',
-  "- Engines. Free, on this PC: pixal3d (a model from one picture, or from several views of one figure; the default), trellis (one picture), skintokens (bones, with Mixamo bone names on a two-armed, two-legged body), wan (effect videos), flux (pictures from words, an optional download), kimodo (motions from words, an optional download). Tripo is the paid cloud choice, with the person's own API key. engine_status: what is set up, what each download weighs and its licence, the person's choices. set_engine {model?: pixal3d|trellis|tripo, rig?: skintokens|mixamo|tripo, detail?: draft|standard|high}. engine_setup {parts: [3d, rig, video, pictures, motion], approved}: downloads a free engine (gigabytes); without approved: true it answers with the sizes and licences to ask about, and approved: true only after the person said yes. balance: the Tripo balance. Never ask for or type an API key: the person pastes the Tripo key in the studio's Model tab.",
-  '- generate {approved?}: a model from the Model tab pictures with the chosen engine. rig {approved?}: bones for the model on screen. Free engines need no approval; Tripo costs money (about $0.30 a model, $0.25 for bones) and without approved: true answers with the price to ask about.',
+  "- Engines. Free, on this PC: pixal3d (a model from one picture, or from several views of one figure; the default), trellis (one picture), skintokens (bones, with Mixamo bone names on a two-armed, two-legged body), wan (effect videos), flux (pictures from words, an optional download), kimodo (motions from words, an optional download). Tripo and Meshy are paid cloud choices with the person's own API key. engine_status: what is set up, what each download weighs and its licence, the person's choices. set_engine {model?: pixal3d|trellis|tripo|meshy, rig?: skintokens|mixamo|tripo|meshy, detail?: draft|standard|high}. engine_setup {parts: [3d, rig, video, pictures, motion], approved}: downloads a free engine (gigabytes); without approved: true it answers with the sizes and licences to ask about, and approved: true only after the person said yes. balance {engine?: tripo|meshy}: see that provider's balance. Never ask for or type an API key: the person pastes it in the studio's Model tab.",
+  '- generate {approved?}: a model from the Model tab pictures with the chosen engine. rig {approved?}: bones for the model on screen. Free engines need no approval; Tripo costs about $0.30 a model and $0.25 for bones; Meshy costs about 30 credits a model and 5 credits for humanoid bones. Ask the person before any paid step, then pass approved: true.',
   '- make_picture {prompt, slot?}: the free picture maker draws a character picture from words into the Model tab (only when the pictures part is set up).',
   '- motion {text, duration?, seed?, name?}: NVIDIA Kimodo makes a motion from words on this PC, free ("a tired zombie walk"; duration 1-10 seconds, 5 by default; about a minute), and adds it as an animation fitted to the rigged character on screen; name is the animation\'s name (from the words when absent). Each seed gives a different take. Say what the arms do: words like guard, patrol or soldier can make it hold an invisible rifle. It needs the motion part set up, including Llama 3, which is gated: the person asks for access on its Hugging Face page and signs in on this PC with hf auth login themselves; never ask for or type their token.',
   '- motion_check {clips?, pictures?}: how clean the animations are on the two-legged character on screen, and what each one does: all of them, or the ones named. For each clip: verdict ("fix" or "clean"); problems, which are always faults (a hand or wrist inside the body, feet through each other, a foot under the floor, a foot that is not flat, a character that floats, skin that hangs below the waist such as a cape, a long coat, a skirt or a tail passing through a leg); notes, which are faults unless the motion asks for them (a foot held off the floor, both feet in the air, a hand that jumps, an end that does not meet the start, not facing the front); does (its length, where it travels, which way it faces, how high each hand goes, whether it can loop), to hold against what was asked for; look_at, the frames worth seeing; and picture, a PNG sheet of six frames seen from the character\'s front and side with its feet close up, the floor as an orange line, a red dot on every hand point inside the body and a blue dot on every cape, coat, skirt or tail point inside a leg. Read each picture: the numbers do not show how it looks. motion, and load of an animation, run this check on the new clip and answer with it under check. Not for creatures. pictures: false leaves the PNGs out.',
   "- creature {motion: walk|idle|bite|spit, name?}: for bodies that are not human (spiders, insects, other many-legged creatures with bones): makes the motion in code on this PC, free, in a moment, fitted to the creature's own legs (found by shape, whatever the bones are called). walk loops in place and idle loops; bite and spit (a shot from the mouth: a web, acid, fire; web is still accepted) are attacks, and the result says when the bite lands or the shot leaves the mouth, for the game's damage. A leg that an auto-rig tied to the wrong bones first gets new bones mirrored from its twin (undoable). The creature must face the front (face command) first.",
-  '- pipeline {jobs, steps?, engine?, rig_engine?, detail?, out?, approved?}: pictures in, game-ready models out, step by step in the toolbox. jobs: [{name, images: [path]}] for one picture, or [{name, views: {front, left?, back?, right?}}] for views of one figure (front required, two views at least). steps: {model?: true, rig?: true, animate?: ["idle","walk","run","slash"] | false, export?: ["glb","fbx"]}. engine pixal3d|trellis|tripo and rig_engine skintokens|mixamo|tripo default to the person\'s choice in the studio. With free engines it costs nothing and animations are suggested from Mixamo for the person to add; with Tripo bones, Tripo animations (idle walk run jump slash shoot hurt fall turn climb dive) cost $0.10 each, a model about $0.30 and bones $0.25, and without approved: true it answers with the estimate; pass approved: true only after the person agreed to that cost. out: a folder to copy the finished files into (never overwrites); by default the folder the person set with copy_folder. pipeline_status shows each step, pipeline_stop stops after the current step.',
+  '- pipeline {jobs, steps?, engine?, rig_engine?, detail?, out?, approved?}: pictures in, game-ready models out, step by step in the toolbox. jobs: [{name, images: [path]}] for one picture, or [{name, views: {front, left?, back?, right?}}] for views of one figure (front required, two views at least). steps: {model?: true, rig?: true, animate?: ["idle","walk","run","slash"] | false, export?: ["glb","fbx"]}. engine pixal3d|trellis|tripo|meshy and rig_engine skintokens|mixamo|tripo|meshy default to the person\'s choice in the studio. With free engines it costs nothing and animations are suggested from Mixamo; with Tripo bones, Tripo animations (idle walk run jump slash shoot hurt fall turn climb dive) cost $0.10 each. With Meshy bones, Meshy animations (idle walk run slash) cost 3 credits each. Without approved: true the pipeline answers with the estimate; pass approved: true only after the person agreed to that cost. out: a folder to copy the finished files into (never overwrites); by default the folder the person set with copy_folder. pipeline_status shows each step, pipeline_stop stops after the current step.',
   '- copy_folder {dir?}: the folder finished exports are also copied into (a game\'s models folder, say). No dir: shows it; dir "": stops copying. Off until the person picks one.',
   '- Skill effects (Effects tab; flipbook sheets on pure black, previewed in 3D on the character): fx_presets lists the 18 effects with their settings, colours, places, styles and facings. fx_make {preset?, new?, layer?, params?, frames?, cell?, seed?, ramp?, color?, loop?, gain?, fps?, anchor?, to?, style?, size?, count?, spread?, rise?, start?, speed?, hold?, facing?, blend?, name?} makes or changes a layer. anchor \'mouth\' follows a creature\'s mouth; to: \'target\' | \'targetGround\' makes the layer fly there (a shot) during its time on screen (hold, for a looping picture). fx_layers {layers: [those fields], repeat?, name?} replaces the skill with timed layers (start in seconds); repeat: \'animation\' starts the layers each time the current animation starts, so start is seconds into it: time a skill to an attack\'s hit. fx_play, fx_stop, fx_solo {on}, fx_state.',
   '- fx_save {layer?, name?, alpha?}: saves the sheet PNG and its JSON (and a transparent copy) to exports/fx. fx_save_skill {name, alpha?}: every layer plus <name>.skill.json. fx_import {path, cols?, rows?, name?} brings in a sheet; fx_frames {paths: [pictures in order] or [one video], frames?} makes one from frames. fx_video {prompt, image?, frames?, loop?}: Wan 2.2 makes a short video on this PC, free, from the fullest frame of the selected layer (or from image, a picture path) and turns it into a new layer; the prompt says what should happen ("the fire swirls up and fades away"). fx_check finds cut-off, off-centre and empty frames and a grey background; fx_fix saves a fixed copy. fx_copy {path, dir}: copy a saved file into a folder.',
@@ -64,7 +64,7 @@ const TOOL_DESCRIPTION = [
 ].join('\n')
 
 const SECTION =
-  'Just Add Z mod: when the person works on 3D models, rigging, animation, skill effects (VFX flipbooks) or game exports, they can open Just Add Z with /3d, and you can drive it with the studio tool (mcp__just-add-z__studio; load it with ToolSearch if it is deferred). Look at the view by taking a screenshot and reading the PNG. After you add, make or change a motion, its motion_check command says how clean it is (hands inside the body, feet flat and on the floor) and draws the frames to look at; the mod\'s check-work skill has the steps to follow before you show, export or film a character. Suggest Mixamo animations that fit their character with its suggest command. For spiders and other bodies that are not human, its creature command makes walk, idle and attack motions, free. The free engines run on the person\'s PC (Pixal3D or TRELLIS.2 for models, SkinTokens for bones, Kimodo for motions from words, Wan 2.2 for effect videos); downloading one (engine_setup) needs their yes to its size and licence first. On a Mac the free engines cannot run and are never offered (engine_status says so): there, models and bones come from their own model files, Mixamo or Tripo. A person\'s first /3d asks a few setup questions (engines, Tripo, a folder for exports, the question after Codex jobs); /3d setup asks them again. The mod\'s setup skill has the steps for a new person: what their PC can run, the setup questions, Tripo\'s two ways, and a studio that does not start; follow it when the person is new, asks how this works, or something is not set up. Tripo is the paid choice: its steps take approved: true only after the person agreed to the price; never ask for or type the Tripo key. When Tripo\'s own connector is connected (tools named mcp__tripo__…), you can make the model there instead, with the person\'s Tripo Studio credits and their yes to each paid step, then load its file into the studio. After a Codex picture job for 3D or for effect sheets, this mod asks the person in a dialog and, on a yes, tells you what to do with the pictures.'
+  'Just Add Z mod: when the person works on 3D models, rigging, animation, skill effects (VFX flipbooks) or game exports, they can open Just Add Z with /3d, and you can drive it with the studio tool (mcp__just-add-z__studio; load it with ToolSearch if it is deferred). Look at the view by taking a screenshot and reading the PNG. After you add, make or change a motion, its motion_check command says how clean it is (hands inside the body, feet flat and on the floor) and draws the frames to look at; the mod\'s check-work skill has the steps to follow before you show, export or film a character. Suggest Mixamo animations that fit their character with its suggest command. For spiders and other bodies that are not human, its creature command makes walk, idle and attack motions, free. The free engines run on the person\'s PC (Pixal3D or TRELLIS.2 for models, SkinTokens for bones, Kimodo for motions from words, Wan 2.2 for effect videos); downloading one (engine_setup) needs their yes to its size and licence first. On a Mac the free engines cannot run and are never offered (engine_status says so): there, models and bones come from their own model files, Mixamo, Tripo or Meshy. A person\'s first /3d asks a few setup questions (engines, cloud providers, a folder for exports, the question after Codex jobs); /3d setup asks them again. The mod\'s setup skill has the steps for a new person: what their PC can run, the setup questions, Tripo and Meshy setup, and a studio that does not start; follow it when the person is new, asks how this works, or something is not set up. Tripo and Meshy are paid: pass approved: true only after the person agreed to the price; only they enter their API keys in the Model tab. When Tripo\'s own connector is connected (tools named mcp__tripo__…), you can make the model there instead, with the person\'s Tripo Studio credits and their yes to each paid step, then load its file into the studio. After a Codex picture job for 3D or for effect sheets, this mod asks the person in a dialog and, on a yes, tells you what to do with the pictures.'
 
 const KEYWORDS = /\b(3d|mixamo|rig|rigging|rigged|fbx|glb|gltf|usdz|bvh|mocap|turntable|retarget\w*|low[- ]?poly|polygons?|vfx|flipbook|sprite ?sheets?)\b/i
 
@@ -72,7 +72,7 @@ const KEYWORDS = /\b(3d|mixamo|rig|rigging|rigged|fbx|glb|gltf|usdz|bvh|mocap|tu
 // A wrapper script (tools/agents/codex-task.ps1 -Ticket <file>) or a plain `codex exec`, as a command, not inside a search.
 const WRAPPER = /(?:^|[;&|\n])\s*(?:&\s*)?['"]?[^'";&|\n]*codex-task\.ps1['"]?\s[^\n;|]*-Ticket\b/i
 const DIRECT = /(?:^|[;&|\n])\s*(?:&\s*)?['"]?(?:[^\s'";&|]*[\\/])?codex(?:\.exe|\.cmd)?['"]?\s+exec\b/i
-const FOR_3D = /\b(3d|tripo|turn-?arounds?|multi-?views?|four views|4 views|front view|back view|side view|orthographic|a-pose|t-pose|model sheet|image[- ]to[- ]3d)\b/i
+const FOR_3D = /\b(3d|tripo|meshy|turn-?arounds?|multi-?views?|four views|4 views|front view|back view|side view|orthographic|a-pose|t-pose|model sheet|image[- ]to[- ]3d)\b/i
 const VIEW_WORD = /[-_ ](front|back|left|right|side|rear)$/i
 // Effect sheets: the job talks about them, or the picture's name carries its grid ("fire-4x4.png").
 const FOR_FX = /\b(vfx|flipbooks?|sprite ?sheets?|spritesheets?|effect sheets?|fx sheets?|skill effects?)\b/i
@@ -292,11 +292,11 @@ function readStatus(h: { windows: number } | null, st: Record<string, unknown> |
   const s = (st ?? {}) as Record<string, any>
   const model = s.model && typeof s.model === 'object' ? s.model : null
   const eng = s.engines && typeof s.engines === 'object' ? s.engines : null
-  const NAMES: Record<string, string> = { pixal3d: 'Pixal3D', trellis: 'TRELLIS.2', tripo: 'Tripo' }
+  const NAMES: Record<string, string> = { pixal3d: 'Pixal3D', trellis: 'TRELLIS.2', tripo: 'Tripo', meshy: 'Meshy' }
   const engine = !eng
     ? null
-    : eng.model === 'tripo'
-      ? eng.tripo && eng.tripo.key ? 'Tripo (paid)' : 'Tripo, no key yet'
+    : eng.model === 'tripo' || eng.model === 'meshy'
+      ? `${NAMES[eng.model]}${eng[eng.model]?.key ? ' (paid)' : ', no key yet'}`
       : eng.free && eng.free[eng.model] ? `${NAMES[eng.model] ?? eng.model} (free)` : `${NAMES[eng.model] ?? eng.model} is not set up yet`
   const setup = eng && Array.isArray(eng.setup) && eng.setup.length
     ? `Setting up the free engines: ${eng.setup.map((x: any) => `${Number(x.gb?.[0]) || 0} of ${Number(x.gb?.[1]) || 0} GB`).join(', ')}`
@@ -409,7 +409,7 @@ async function newPictures($: EngineInterface, roots: string[], since: number): 
   return found.sort((a, b) => a.path.localeCompare(b.path))
 }
 
-type Engines = { hasTripo: boolean; prices: Prices; hasFree: boolean; hasFreeRig: boolean }
+type Engines = { cloud: 'tripo' | 'meshy' | null; prices: Prices; hasFree: boolean; hasFreeRig: boolean }
 
 // Which engines are ready. Starts the studio server (no window) when it is not running.
 async function engineInfo($: EngineInterface): Promise<Engines | null> {
@@ -424,10 +424,12 @@ async function engineInfo($: EngineInterface): Promise<Engines | null> {
   const t = st && st.tripo && typeof st.tripo === 'object' ? (st.tripo as Record<string, any>) : null
   if (!t) return null
   const l = st && st.local && typeof st.local === 'object' ? (st.local as Record<string, any>) : {}
-  const p = t.prices && typeof t.prices === 'object' ? t.prices : {}
+  const m = st?.meshy as { key?: boolean; prices?: Partial<Prices> } | undefined
+  const cloud = t.key ? 'tripo' : m?.key ? 'meshy' : null
+  const p = cloud === 'meshy' ? m?.prices ?? {} : t.prices && typeof t.prices === 'object' ? t.prices : {}
   return {
-    hasTripo: !!t.key,
-    prices: { generate: Number(p.generate) || 0.3, rig: Number(p.rig) || 0.25, animation: Number(p.animation) || 0.1 },
+    cloud,
+    prices: { generate: Number(p.generate) || (cloud === 'meshy' ? 30 : 0.3), rig: Number(p.rig) || (cloud === 'meshy' ? 5 : 0.25), animation: Number(p.animation) || (cloud === 'meshy' ? 3 : 0.1) },
     hasFree: !!(l.pixal3d && l.pixal3d.installed),
     hasFreeRig: !!(l.skintokens && l.skintokens.installed),
   }
@@ -478,15 +480,18 @@ async function offer($: EngineInterface, job: CodexJob, pics: Pic[]): Promise<st
     const said = answer === fullLabel || answer === modelLabel ? `chose "${answer}"` : `answered in their own words: "${answer}"`
     return `${head}\nThe person ${said} in the Just Add Z dialog.${ticketLine}\nNow: ${howTo} Then call the studio tool (${TOOL_NAME}) with cmd "pipeline" and args { jobs, steps: ${JSON.stringify(steps)}, engine: "pixal3d", rig_engine: "${rig}" }. It is free, so it needs no approval; if their answer asked for something else, do that instead. Tell the person it is running; pipeline_status shows each step, and the animations are suggested from Mixamo afterwards.`
   }
-  if (!eng || !eng.hasTripo) {
-    $.ui.toast(`Codex made ${plural(pics.length, 'picture')} for 3D. To turn them into models, set up the free engine in Just Add Z (Model tab) or add a Tripo key.`, { timeoutMs: 12000 })
-    return `${head}\nNo 3D engine is set up in Just Add Z yet, so nothing was started. The free engine (Pixal3D) is a download the person can start in the Model tab, or you can offer it with engine_setup (ask about its size and licence first); or they paste their own Tripo key there. Never ask for a key in chat or type it.`
+  if (!eng?.cloud) {
+    $.ui.toast(`Codex made ${plural(pics.length, 'picture')} for 3D. To turn them into models, set up the free engine in Just Add Z (Model tab) or add a Tripo or Meshy key.`, { timeoutMs: 12000 })
+    return `${head}\nNo 3D engine is set up in Just Add Z yet, so nothing was started. The free engine (Pixal3D) is a download the person can start in the Model tab, or you can offer it with engine_setup (ask about its size and licence first); or they paste their own Tripo or Meshy key there. Never ask for a key in chat or type it.`
   }
+  const engine = eng.cloud
+  const provider = engine === 'meshy' ? 'Meshy' : 'Tripo'
+  const cost = (n: number) => engine === 'meshy' ? `${n} credits` : money(n)
   const p = eng.prices
   const full = p.generate + p.rig + ANIMS.length * p.animation
-  const fullLabel = `Model, bones, animations (~${money(full * models)})`
-  const modelLabel = `Models only (~${money(p.generate * models)})`
-  const question = `Codex made ${plural(pics.length, 'new picture')} for 3D (${source}), about ${plural(models, 'model')}. Tripo charges about ${money(full)} a model with bones and ${ANIMS.length} animations, or ${money(p.generate)} for the model alone. Make the 3D models now?`
+  const fullLabel = `Model, bones, animations (~${cost(full * models)})`
+  const modelLabel = `Models only (~${cost(p.generate * models)})`
+  const question = `Codex made ${plural(pics.length, 'new picture')} for 3D (${source}), about ${plural(models, 'model')}. ${provider} charges about ${cost(full)} a model with bones and ${ANIMS.length} animations, or ${cost(p.generate)} for the model alone. Make the 3D models now?`
   let answer: string
   try {
     answer = await $.ui.ask(question, { header: 'Just Add Z', options: [fullLabel, modelLabel, 'Not now'] })
@@ -502,10 +507,10 @@ async function offer($: EngineInterface, job: CodexJob, pics: Pic[]): Promise<st
         ? { model: true, rig: false, animate: false, export: ['glb'] }
         : null
   if (!steps) {
-    return `${head}\nThe Just Add Z dialog asked the person: "${question}" They answered in their own words: "${answer}".${ticketLine}\nDo what they said with the studio tool (${TOOL_NAME}) and its pipeline command (engine "tripo", rig_engine "tripo"). ${howTo} Pass approved: true only for what they agreed to; if it is unclear, ask them first.`
+    return `${head}\nThe Just Add Z dialog asked the person: "${question}" They answered in their own words: "${answer}".${ticketLine}\nDo what they said with the studio tool (${TOOL_NAME}) and its pipeline command (engine "${engine}", rig_engine "${engine}"). ${howTo} Pass approved: true only for what they agreed to; if it is unclear, ask them first.`
   }
   const cap = answer === fullLabel ? full * models : p.generate * models
-  return `${head}\nThe person chose "${answer}" in the Just Add Z dialog (Tripo, about ${money(answer === fullLabel ? full : p.generate)} a model).${ticketLine}\nNow: ${howTo} Then call the studio tool (${TOOL_NAME}) with cmd "pipeline" and args { jobs, steps: ${JSON.stringify(steps)}, engine: "tripo", rig_engine: "tripo", approved: true }. That spends about ${money(cap)} at most; if your jobs would cost more than that, ask the person first. Tell the person it is running; pipeline_status shows each step.`
+  return `${head}\nThe person chose "${answer}" in the Just Add Z dialog (${provider}, about ${cost(answer === fullLabel ? full : p.generate)} a model).${ticketLine}\nNow: ${howTo} Then call the studio tool (${TOOL_NAME}) with cmd "pipeline" and args { jobs, steps: ${JSON.stringify(steps)}, engine: "${engine}", rig_engine: "${engine}", approved: true }. That spends about ${cost(cap)} at most; if your jobs would cost more than that, ask the person first. Tell the person it is running; pipeline_status shows each step.`
 }
 
 // After Codex finished: the note for Claude, or null when there is nothing to offer.
@@ -640,6 +645,7 @@ type Setup = {
   ready: Record<string, boolean>
   isSettingUp: boolean
   hasTripoKey: boolean
+  offersMeshy: boolean
   hasCard: boolean
   card: { name: string; gb: number } | null
   // When no NVIDIA card answered: the server's sentence on why, and whether Windows names an AMD or Intel
@@ -700,6 +706,7 @@ async function setupInfo($: EngineInterface): Promise<Setup | null> {
     ready,
     isSettingUp: Array.isArray(l.setup) && l.setup.some((x: any) => x && x.fresh && !['done', 'failed', 'error'].includes(String(x.state))),
     hasTripoKey: !!t.key,
+    offersMeshy: !!st?.meshy && !(st.meshy as { key?: boolean }).key,
     hasCard: l.gpu !== null,
     card: l.gpu && typeof l.gpu === 'object' && typeof l.gpu.name === 'string' ? { name: String(l.gpu.name), gb: Math.round((Number(l.gpu.mb) || 0) / 1024) } : null,
     cardNote: typeof l.gpu_note === 'string' ? l.gpu_note : '',
@@ -708,7 +715,7 @@ async function setupInfo($: EngineInterface): Promise<Setup | null> {
   }
 }
 
-type FirstRun = { text: string; wantsTripo: boolean }
+type FirstRun = { text: string; cloud: 'tripo' | 'meshy' | null }
 
 // Asks the questions; a dismissed dialog skips the rest. Null when the studio could not be reached
 // (the questions wait for the next /3d).
@@ -716,7 +723,7 @@ async function firstRun($: EngineInterface, isFirst: boolean): Promise<FirstRun 
   const info = await setupInfo($)
   if (!info) return null
   const said: string[] = []
-  let wantsTripo = false
+  let cloud: FirstRun['cloud'] = null
   let isDismissed = false
   // The first question that is asked opens with what these questions are.
   let intro = `${isFirst ? 'Welcome to Just Add Z' : 'Just Add Z setup'}: a few questions, about a minute. Nothing downloads and nothing is paid for without your yes, and /3d setup asks them again.\n\n`
@@ -799,12 +806,23 @@ async function firstRun($: EngineInterface, isFirst: boolean): Promise<FirstRun 
           { header: 'Tripo', options: [lead ? 'No, not now' : 'No, free engines only', connector, key] },
         )
     if (answer === key) {
-      wantsTripo = true
+      cloud = 'tripo'
       said.push("Tripo: paste your key in the studio's Model tab.")
     } else if (answer === connector) {
       said.push(`Tripo's connector: run "${TRIPO_CONNECT}" in a terminal, then "${TRIPO_LOGIN}", and sign in to Tripo in the browser that opens (or ask me to run them). A new chat then has Tripo's tools.`)
     } else if (hasConnector && answer !== null) {
       said.push("Tripo: I use its connector, and ask before each step that costs credits.")
+    }
+  }
+
+  if (info.offersMeshy && !cloud) {
+    const answer = await ask(
+      `${info.hasTripoKey ? lead : ''}Meshy is another paid cloud choice for models, humanoid bones and preset animations, without a big graphics card. It uses your Meshy API balance. You paste the key in the studio's Model tab, never into the chat. Use Meshy?`,
+      { header: 'Meshy', options: ['No, not now', 'Yes, my Meshy API key'] },
+    )
+    if (answer === 'Yes, my Meshy API key') {
+      cloud = 'meshy'
+      said.push("Meshy: paste your key in the studio's Model tab.")
     }
   }
 
@@ -842,7 +860,7 @@ async function firstRun($: EngineInterface, isFirst: boolean): Promise<FirstRun 
 
   await $.store.set('setup', 'done')
   if (isDismissed) said.push('/3d setup asks these questions again.')
-  return { text: said.join(' '), wantsTripo }
+  return { text: said.join(' '), cloud }
 }
 
 export const register: Register = on => {
@@ -945,9 +963,8 @@ export const register: Register = on => {
         await post($, '/api/open-window', {})
         opened = true
       }
-      if (setup?.wantsTripo) {
-        // The Model tab with Tripo chosen shows the box for their key.
-        await command($, 'set_engine', { model: 'tripo' }).catch(() => null)
+      if (setup?.cloud) {
+        await command($, 'set_engine', setup.cloud === 'meshy' ? { model: 'meshy', rig: 'meshy' } : { model: 'tripo' }).catch(() => null)
         await command($, 'step', { tab: 'model' }).catch(() => null)
       }
       await refresh($)
@@ -984,7 +1001,7 @@ export const register: Register = on => {
       if (!isSetupTold) {
         isSetupTold = true
         if ((await $.store.get('setup').catch(() => 'done')) !== 'done') {
-          text += "\nFirst use on this PC: the person has not answered Just Add Z's setup questions yet (free engines, Tripo, a folder for exports). /3d setup asks them in about a minute; the mod's setup skill says what each one means and how to go through them in the chat."
+          text += "\nFirst use on this PC: the person has not answered Just Add Z's setup questions yet (free engines, Tripo or Meshy, a folder for exports). /3d setup asks them in about a minute; the mod's setup skill says what each one means and how to go through them in the chat."
         }
       }
       return { result: text.length > 60000 ? text.slice(0, 60000) + '…' : text }

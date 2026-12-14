@@ -148,6 +148,8 @@ def main():
     port, server_py = args.port, os.path.join(STUDIO, "server.py")
     info = {"python": sys.version.split()[0], "executable": sys.executable, "system": platform.platform(), "machine": platform.machine()}
     print("Smoke test on", info, flush=True)
+    meshy = subprocess.run([sys.executable, os.path.join(STUDIO, "tests", "test_meshy.py")], capture_output=True, text=True, timeout=30)
+    check("Meshy API with mocked HTTP", meshy.returncode == 0, (meshy.stdout + meshy.stderr).strip())
     headless, mode = None, None
     try:
         # 1. The server, started as the mod starts it: detached, answering before the call returns.
@@ -297,6 +299,20 @@ def main():
             check("an engine download is refused", status == 400 and "Nothing was downloaded" in str(j.get("error")), f"HTTP {status}: {j.get('error')}")
             summary = command(port, "engine_status")
             check("Claude is told the engines cannot run here", "cannot run on this computer" in str(summary.get("note")), str(summary.get("graphics_card"))[:200])
+        key = "fake-meshy-smoke-test"
+        status, j = call(port, "POST", "/api/engine/key", {"engine": "meshy", "key": key})
+        check("Meshy key is stored locally and not returned", status == 200 and j.get("meshy", {}).get("key") is True and key not in json.dumps(j))
+        command(port, "set_engine", {"model": "meshy", "rig": "meshy"})
+        summary = command(port, "engine_status")
+        check("Meshy stays selected after refreshing engine status", summary.get("model") == "meshy" and summary.get("rig") == "meshy")
+        try:
+            picture = os.path.join(os.path.dirname(STUDIO), ".claude-plugin", "icon.png")
+            command(port, "pipeline", {"jobs": [{"name": "Test", "images": [picture]}]})
+        except RuntimeError as e:
+            check("Meshy pipeline asks before spending credits", "47 Meshy credits" in str(e), str(e))
+        else:
+            check("Meshy pipeline asks before spending credits", False, "started without approval")
+        call(port, "POST", "/api/engine/key", {"engine": "meshy", "key": ""})
         if args.reveal and exp and exp.get("path"):
             status, j = call(port, "POST", "/api/reveal", {"path": exp["path"]})
             check("the file manager shows the export", status == 200 and j.get("ok") is True, f"HTTP {status} {j.get('error') or ''}")

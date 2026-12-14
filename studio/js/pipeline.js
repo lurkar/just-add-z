@@ -1,6 +1,6 @@
 // The automatic pipeline: pictures in, a game-ready model out. Per model:
-// make it (Pixal3D or TRELLIS.2 on this PC, or Tripo), add bones (SkinTokens
-// on this PC, Tripo, or the free Mixamo route), put animations on it, export.
+// make it (Pixal3D or TRELLIS.2 on this PC, or Tripo or Meshy), add bones (SkinTokens
+// on this PC, a cloud engine, or the free Mixamo route), put animations on it, export.
 // The person sees each step in the toolbox.
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const titled = s => String(s).replace(/(^|[\s_-])([a-z])/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()).trim();
@@ -8,6 +8,11 @@ export const STEP_KEYS = ['model', 'rig', 'animate', 'export'];
 export const DEFAULT_ANIMS = ['idle', 'walk', 'run', 'slash'];
 export const LOCAL_MODELS = ['pixal3d', 'trellis'];
 export const LOCAL_RIGS = ['skintokens'];
+export const CLOUD_NAMES = Object.freeze({ tripo: 'Tripo', meshy: 'Meshy' });
+export const isCloud = engine => Object.hasOwn(CLOUD_NAMES, engine);
+export const cloudPrices = (engines, engine) => engines?.[engine]?.prices ||
+  (engine === 'meshy' ? { generate: 30, rig: 5, animation: 3 } : { generate: 0.3, rig: 0.25, animation: 0.1 });
+export const formatCharge = (engine, amount) => engine === 'meshy' ? `${amount} Meshy credits` : `$${amount.toFixed(2)} of Tripo credit`;
 // How much detail a model made on this PC keeps (triangles, texture size in px).
 export const DETAIL = { draft: { faces: 60000, texture: 1024 }, standard: { faces: 200000, texture: 2048 }, high: { faces: 500000, texture: 4096 } };
 const secs = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
@@ -19,9 +24,9 @@ async function post(url, body) {
   return j;
 }
 export const engineStatus = () => fetch('/api/engine/status').then(r => r.json());
-export const saveKey = key => post('/api/engine/key', { key });
-export async function engineBalance() {
-  const r = await fetch('/api/engine/balance');
+export const saveKey = (key, engine) => post('/api/engine/key', { key, engine });
+export async function engineBalance(engine) {
+  const r = await fetch('/api/engine/balance?engine=' + encodeURIComponent(engine));
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Could not read the balance.');
   return j;
@@ -41,14 +46,19 @@ export async function runJob(kind, args, onProgress, stopped) {
   }
 }
 
-// Only Tripo costs money; Tripo's preset animations need a Tripo rig, otherwise they come from Mixamo (free).
-export function estimate(prices, jobs, steps, eng = {}) {
-  const p = prices || { generate: 0.3, rig: 0.25, animation: 0.1 };
-  const model = eng.model || 'tripo', rig = eng.rig || 'tripo';
-  const anims = Array.isArray(steps.animate) && rig === 'tripo' ? steps.animate.length : 0;
-  const per = (steps.model && model === 'tripo' ? p.generate : 0) + (steps.rig && rig === 'tripo' ? p.rig : 0) + anims * p.animation;
-  return Math.round(per * jobs * 100) / 100;
+export function estimate(engines, jobs, steps, { model, rig }) {
+  const anims = Array.isArray(steps.animate) ? steps.animate.length : 0;
+  const costs = {};
+  for (const engine of Object.keys(CLOUD_NAMES)) {
+    const p = cloudPrices(engines, engine);
+    const per = (steps.model && model === engine ? p.generate : 0) +
+      (rig === engine ? (steps.rig ? p.rig : 0) + anims * p.animation : 0);
+    if (per) costs[engine] = Math.round(per * jobs * 100) / 100;
+  }
+  return costs;
 }
+
+export const describeCost = costs => Object.entries(costs).map(([engine, amount]) => formatCharge(engine, amount)).join(' and ');
 
 export function normalizeSteps(st) {
   const s = st || {};
@@ -59,21 +69,22 @@ export function normalizeSteps(st) {
 
 export class Pipeline {
   // ctx: { viewer, showImages(job), load(url, name, as) -> result, exportModel(fmt, anims) -> saved,
-  //        suggest(names), engine() -> 'pixal3d'|'trellis'|'tripo', rigEngine() -> 'skintokens'|'mixamo'|'tripo',
+  //        suggest(names), engine(), rigEngine(),
   //        render(), toast(text, opts), copyOut(path, dir) }
   constructor(ctx) {
     this.ctx = ctx;
     this.state = null;
     this.stopping = false;
-    this.tripo = null; // { model, rig, rigType, modelName } for the model on screen
+    this.cloud = null;
   }
+  get cloudAsset() { return this.cloud?.root === this.ctx.viewer.model ? this.cloud : null; }
   get running() { return !!(this.state && this.state.running); }
   view() { return this.state ? JSON.parse(JSON.stringify(this.state)) : null; }
   summary() {
     const s = this.state;
     if (!s) return null;
     return {
-      running: s.running, engine: s.engine, rigEngine: s.rigEngine, cost: s.cost, note: s.note,
+      running: s.running, engine: s.engine, rigEngine: s.rigEngine, cost: s.cost, meshyCredits: s.meshyCredits, note: s.note,
       jobs: s.jobs.map(j => ({ name: j.name, steps: Object.fromEntries(STEP_KEYS.map(k => [k, j.steps[k].s + (j.steps[k].s === 'run' ? ` ${j.steps[k].p}%` : '')])), note: j.note, files: j.files, error: j.error })),
     };
   }
@@ -101,7 +112,7 @@ export class Pipeline {
     this.stopping = false;
     this.state = {
       running: true, engine: spec.engine || this.ctx.engine(), rigEngine: spec.rigEngine || (this.ctx.rigEngine ? this.ctx.rigEngine() : 'mixamo'),
-      detail: DETAIL[spec.detail] ? spec.detail : 'standard', steps, out: spec.out || null, cost: 0, note: '', started: Date.now(),
+      detail: DETAIL[spec.detail] ? spec.detail : 'standard', steps, out: spec.out || null, cost: 0, meshyCredits: 0, note: '', started: Date.now(),
       jobs: jobs.map((j, i) => ({
         name: String(j.name || (j.views ? (j.views.front || {}).name : j.images && j.images[0] && j.images[0].name) || `Model ${i + 1}`).replace(/\.[^.]+$/, '').slice(0, 60),
         thumbs: j.views ? Object.entries(j.views).map(([k, v]) => ({ view: k, url: v.url })) : (j.images || []).map(v => ({ view: 'one', url: v.url })),
@@ -133,14 +144,18 @@ export class Pipeline {
   async one(job, steps) {
     const ctx = this.ctx, engine = this.state.engine, rigEngine = this.state.rigEngine, src = job.src;
     const stopped = () => this.stopping;
-    const credits = j => { if (j && j.credits) { this.state.cost = Math.round((this.state.cost + j.credits / 100) * 100) / 100; } };
+    const credits = j => {
+      if (!j.credits) return;
+      if (j.engine === 'meshy') this.state.meshyCredits += j.credits;
+      else this.state.cost = Math.round((this.state.cost + j.credits / 100) * 100) / 100;
+    };
     if (!job.current) ctx.showImages(src);
 
     // 1. the model
     if (job.steps.model.s === 'wait') {
       const local = LOCAL_MODELS.includes(engine);
-      if (!local && engine !== 'tripo') {
-        this.set(job, 'model', 'fail', 0, `Unknown 3D engine "${engine}". Pick Pixal3D, TRELLIS.2 or Tripo in the Model tab.`);
+      if (!local && !isCloud(engine)) {
+        this.set(job, 'model', 'fail', 0, `Unknown 3D engine "${engine}". Pick Pixal3D, TRELLIS.2, Tripo or Meshy in the Model tab.`);
         for (const k of ['rig', 'animate', 'export']) if (job.steps[k].s === 'wait') this.set(job, k, 'skip', 0, 'Needs a model first.');
         job.error = 'No 3D engine.';
         return;
@@ -150,11 +165,12 @@ export class Pipeline {
       const args = src.views
         ? { name: job.name, views: Object.fromEntries(Object.entries(src.views).map(([k, v]) => [k, v.local])) }
         : { name: job.name, images: [src.images[0].local] };
-      if (local) Object.assign(args, { engine }, DETAIL[this.state.detail]);
+      args.engine = engine;
+      if (local) Object.assign(args, DETAIL[this.state.detail]);
       const r = await runJob('generate', args, j => this.set(job, 'model', 'run', j.progress || 0, j.step || ''), stopped);
       credits(r);
       await ctx.load('/inbox/' + encodeURIComponent(r.result.file), job.name, 'model');
-      this.tripo = local ? null : { model: r.result.task_id, rig: null, rigType: null, modelName: ctx.viewer.modelName };
+      this.cloud = local ? null : { engine, model: r.result.task_id, root: ctx.viewer.model };
       const st = ctx.viewer.stats();
       this.set(job, 'model', 'done', 100, (st ? `${st.tris.toLocaleString('en-US')} triangles` : 'Done') + (local ? ` · ${secs(t0)}, free` : ''));
     }
@@ -173,15 +189,16 @@ export class Pipeline {
         await ctx.load('/inbox/' + encodeURIComponent(r.result.file), job.name, 'model');
         const after = ctx.viewer.stats();
         this.set(job, 'rig', 'done', 100, `${after ? after.bones : '?'} bones · ${secs(t0)}, free`);
-      } else if (rigEngine === 'tripo') {
+      } else if (isCloud(rigEngine)) {
         this.set(job, 'rig', 'run', 1, 'Starting…');
-        let args;
-        if (this.tripo && this.tripo.model && this.tripo.modelName === ctx.viewer.modelName) args = { name: job.name, task_id: this.tripo.model };
-        else { const saved = await ctx.exportModel('glb', false); args = { name: job.name, path: saved.path }; }
+        const asset = this.cloudAsset;
+        const args = { engine: rigEngine, name: job.name };
+        if (asset?.engine === rigEngine && asset.model) args.task_id = asset.model;
+        else args.path = (await ctx.exportModel('glb', false)).path;
         const r = await runJob('rig', args, j => this.set(job, 'rig', 'run', j.progress || 0, j.step || ''), stopped);
         credits(r);
         await ctx.load('/inbox/' + encodeURIComponent(r.result.file), job.name, 'model');
-        this.tripo = { ...(this.tripo || {}), rig: r.result.task_id, rigType: r.result.rig_type, modelName: ctx.viewer.modelName };
+        this.cloud = { engine: rigEngine, rig: r.result.task_id, rigType: r.result.rig_type, root: ctx.viewer.model };
         const after = ctx.viewer.stats();
         this.set(job, 'rig', 'done', 100, `${after ? after.bones : '?'} bones (${r.result.rig_type})`);
       } else {
@@ -197,10 +214,10 @@ export class Pipeline {
     // 3. animations
     if (job.steps.animate.s === 'wait') {
       const names = steps.animate;
-      const tripoRig = this.tripo && this.tripo.rig && this.tripo.modelName === ctx.viewer.modelName;
-      if (rigEngine === 'tripo' && tripoRig) {
+      const asset = this.cloudAsset;
+      if (asset?.engine === rigEngine && asset.rig) {
         this.set(job, 'animate', 'run', 1, 'Starting…');
-        const r = await runJob('animate', { name: job.name, rig_task_id: this.tripo.rig, rig_type: this.tripo.rigType, animations: names, in_place: true },
+        const r = await runJob('animate', { engine: rigEngine, name: job.name, rig_task_id: asset.rig, rig_type: asset.rigType, animations: names, in_place: true },
           j => this.set(job, 'animate', 'run', j.progress || 0, j.step || ''), stopped);
         credits(r);
         let added = 0;

@@ -23,7 +23,7 @@ Say this in your own words, short:
   kinds, and they can use both:
   - **Free engines on their PC.** Large downloads, and they need an NVIDIA graphics card. They do
     not run on AMD or Intel cards.
-  - **Tripo, a paid cloud service.** Works on any PC. Costs credits per step.
+  - **Tripo and Meshy, paid cloud services.** Work without an NVIDIA card. Each has its own key and balance.
 
 ## The short way: they type /3d
 
@@ -36,6 +36,7 @@ talk it through with you, use "Going through the questions in the chat" below.
 | **Engines** (local AI) | Which free engines to download: models and bones, motions from words, effect videos, pictures from words. | Check their PC first (next section). "None" is a fine answer: everything else still works. On a PC with an AMD or Intel card this question is not asked: the Tripo question opens with why. |
 | **Download** | A yes or no to the total size, after they saw each licence. | It runs in the background. They can keep working. |
 | **Tripo** | No Tripo, Tripo's connector, or an API key in the studio. | See "Tripo, two ways" below. |
+| **Meshy** | Whether to set up a Meshy API key instead. | The person enters the key in the studio, never in chat. |
 | **Exports** | Whether finished exports are also copied into a folder of theirs, such as a game's models folder. | Off unless they pick one. Nothing of theirs is ever overwritten. |
 | **Codex** | Only for people who have Codex: whether to be asked, after a Codex picture job, if the pictures should become models or effects. | `/3d watch on` or `off` changes it later. |
 
@@ -70,7 +71,7 @@ downloads out, and `engine_setup` refuses, so never offer a download there.
 
 - **What works:** the person's own model files (.glb, .fbx, .obj), Mixamo animations, creature
   motions, the motion check, effect sheets from the presets, and exports.
-- **Models and bones from pictures:** Tripo, the paid cloud choice, with their yes to each price.
+- **Models and bones from pictures:** Tripo or Meshy, the paid cloud choices, with their yes to each price.
   For bones alone, Mixamo is a free website.
 - **What it needs:** Python 3 as `python3` (from python.org, or `xcode-select --install` in
   Terminal), and Chrome or Edge in the Applications folder: the studio then opens in a window
@@ -96,12 +97,21 @@ were not answered. Ask one thing at a time, in plain words, and do what they ans
    total size, each licence, the folder, and a warning if the card is missing or too small. Put
    all of that in front of the person. Only on their yes, call it again with `approved: true`.
    The Just Add Z pane and the studio's toolbox show the progress.
-3. **Tripo.** Ask whether they want it, and which way (below).
+3. **Cloud engines.** Ask whether they want Tripo or Meshy, and how they want to connect (below).
 4. **Exports.** Ask whether finished exports should also be copied into a folder of theirs.
    `copy_folder {dir: "<full path>"}` sets it, `copy_folder {dir: ""}` turns it off.
 
 The answer to a download or a paid step is theirs each time. An earlier yes does not cover the
 next one.
+
+## Meshy, with an API key
+
+The person gets a key at [Meshy Developers](https://www.meshy.ai/developers) and saves it under
+**Model → Engine → Meshy** in the studio. Never ask for the key in chat or type it for them.
+Select Meshy separately in the Rig tab if they want Meshy to add humanoid bones. The studio
+sends the approved pictures or model to Meshy and downloads a GLB. A model is about 30 Meshy
+credits, humanoid bones are 5, and each preset animation (idle, walk, run or slash) is 3.
+Ask first; to check the balance use `balance {engine: "meshy"}`.
 
 ## Tripo, two ways
 

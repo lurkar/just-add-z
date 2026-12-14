@@ -1,6 +1,6 @@
 # Just Add Z
 
-A picture is flat: add the Z axis and it becomes 3D. Just Add Z is a plugin for Claude Code: a local 3D workspace that Claude drives from the chat. Type `/3d` and the studio opens in a window of its own: turn pictures into a game character, give it bones, add animations, build skill effects and export files ready for a game engine. The free engines run on your own PC. Tripo, a paid cloud service, is optional.
+A picture is flat: add the Z axis and it becomes 3D. Just Add Z is a plugin for Claude Code: a local 3D workspace that Claude drives from the chat. Type `/3d` and the studio opens in a window of its own: turn pictures into a game character, give it bones, add animations, build skill effects and export files ready for a game engine. The free engines run on your own PC. Tripo and Meshy are optional paid cloud services.
 
 ![A flat picture of a robot gains the Z axis and becomes Cubi, the 3D starter robot of Just Add Z](docs/hero.webp)
 
@@ -39,7 +39,7 @@ Three buttons above the 3D view show what a model is made of. **Edges** draws th
 
 ## What it does
 
-- **Models from pictures.** One picture, or front, side and back views of one figure, becomes a textured 3D model (Pixal3D or TRELLIS.2, free; or Tripo, paid).
+- **Models from pictures.** One picture, or front, side and back views of one figure, becomes a textured 3D model (Pixal3D or TRELLIS.2, free; or Tripo or Meshy, paid).
 - **Bones.** SkinTokens rigs a two-armed, two-legged body with Mixamo bone names, so Mixamo animations fit it.
 - **Animations.** Drop a Mixamo `.fbx` or a motion-capture `.bvh` on a rigged character, or describe a motion in words ("a tired zombie walk") and NVIDIA Kimodo makes it. Each motion is fitted to the character's own body: feet flat on the floor and clear of each other, hands kept out of the hips, legs and chest. Spiders and other many-legged creatures get walk, idle, bite and spit motions made in code.
 - **A check before you see it.** Claude measures every frame of a motion on your character (a hand or wrist inside the body, a foot tilted, floating or under the floor, feet through each other, a cape, long coat or tail through a leg), draws the frames worth looking at, and holds the motion against what you asked for. A skill that comes with the plugin, `check-work`, has Claude do this before it shows, exports or films a character.
@@ -76,7 +76,7 @@ Installing downloads only the plugin itself, about 10 MB. The studio works at on
 
 1. **Local AI (free engines).** Which to download to your PC: models and bones, motions from words, effect videos, pictures from words. The question names your graphics card and warns you if it is too small for bones. "None" is a fine answer. On a PC with an AMD or Intel card these downloads are not offered, and you are told why.
 2. **The download.** The total size and each engine's licence, then a yes or no. It runs in the background while you keep working.
-3. **Tripo (paid, optional).** Not at all, through Tripo's connector, or with an API key. See [Tripo, two ways](#tripo-two-ways).
+3. **Cloud engines (paid, optional).** Use [Tripo](#tripo-two-ways) through its connector or with a key, or [Meshy](#meshy-with-an-api-key) with a key.
 4. **Exports.** Whether finished exports should also be copied into a folder of yours, such as your game's models folder. Off unless you pick one.
 5. **Codex.** Only when Codex is on your PC: whether to be asked, after a Codex job makes pictures, if you want them as 3D models.
 
@@ -113,6 +113,10 @@ claude mcp login tripo
 ```
 
 The second opens your browser, where you sign in to Tripo and allow access. Either way, Claude tells you what a step costs and asks before it runs. Tripo's guide was read on 6 December 2026 and can change.
+
+### Meshy, with an API key
+
+Get a key at [Meshy Developers](https://www.meshy.ai/developers) and save it under **Model → Engine → Meshy**, not in chat. Choose Meshy in the Rig tab for humanoid bones. The studio uses Meshy's current geometry model (`latest`) and Meshy 7 textures for one picture or two to four views, with the front first. It downloads a textured GLB and can add idle, walk, run and slash to models rigged by Meshy in the studio. It asks before spending your Meshy credits: about 30 for a model, 5 for bones, and 3 per animation.
 
 ## What runs on which graphics card
 
@@ -171,7 +175,7 @@ The plugin itself is under 10 MB. The engines are your choice: bones are 8.7 GB,
 No. Every download shows its size and licences first and waits for your yes. Every paid Tripo step shows its price first and waits for your yes.
 
 **Does anything leave my PC?**
-The studio's server listens on your PC only. It goes online to download the engines you chose and, if you use Tripo, to send Tripo the pictures and models for the steps you approved. Your chat with Claude, including the screenshots Claude looks at, works as in any Claude Code session.
+The studio's server listens on your PC only. It goes online to download the engines you chose and to send the pictures and models for approved cloud steps to Tripo or Meshy. Your chat with Claude, including the screenshots Claude looks at, works as in any Claude Code session.
 
 **Can I use what I make in a game I sell?**
 Each engine has its own licence, listed below; read the ones you use before you ship. For Tripo, its terms decide: see [Tripo](#tripo-optional-paid). This page is not legal advice.
@@ -220,8 +224,8 @@ A T-pose is not needed. Show one character standing, facing the front, with the 
 ## Where things are kept
 
 - **Engines:** `C:\3DStudio`. Set the `STUDIO_ENGINES_DIR` environment variable to use another folder.
-- **Your files** (dropped pictures and models, exports, the studio's settings and your Tripo key): the data folder Claude Code keeps for this plugin, which survives updates. Finished exports are also copied into your own folder if you chose one.
-- The studio's server listens on this PC only (`127.0.0.1:8765`). It goes online only to download the engines you chose (from GitHub, Hugging Face, PyTorch and PyPI) and, if you use Tripo, to reach Tripo with your key.
+- **Your files** (dropped pictures and models, exports, the studio's settings and your cloud API keys): the data folder Claude Code keeps for this plugin, which survives updates. Finished exports are also copied into your own folder if you chose one.
+- The studio's server listens on this PC only (`127.0.0.1:8765`). It goes online to download the engines you chose (from GitHub, Hugging Face, PyTorch and PyPI) or to reach Tripo or Meshy with that provider's key.
 
 ## Engines and their licences
 

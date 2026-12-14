@@ -7,7 +7,7 @@ import { startBridge } from './bridge.js';
 import { openLink } from './link.js';
 import { motionCheck } from './motioncheck.js';
 import { createFx } from './fxpanel.js';
-import { Pipeline, engineStatus, engineBalance, estimate, normalizeSteps, runJob, LOCAL_MODELS } from './pipeline.js';
+import { Pipeline, engineStatus, engineBalance, estimate, describeCost, normalizeSteps, runJob, LOCAL_MODELS, CLOUD_NAMES, isCloud } from './pipeline.js';
 import { icon } from './icons.js';
 import { morph, fillRange } from './dom.js';
 
@@ -30,8 +30,8 @@ const typing = e => !!(e.target && e.target.closest && e.target.closest('input[t
 const fileStem = s => String(s || 'model').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _()-]+/g, '_').trim() || 'model';
 const isMixamo = u => /^https:\/\/www\.mixamo\.com\//.test(u || '');
 
-const ENGINE_NAMES = { pixal3d: 'Pixal3D', trellis: 'TRELLIS.2', tripo: 'Tripo' };
-const RIG_NAMES = { skintokens: 'SkinTokens', mixamo: 'Mixamo', tripo: 'Tripo' };
+const ENGINE_NAMES = { pixal3d: 'Pixal3D', trellis: 'TRELLIS.2', ...CLOUD_NAMES };
+const RIG_NAMES = { skintokens: 'SkinTokens', mixamo: 'Mixamo', ...CLOUD_NAMES };
 // Which download (setup_engines.py part) each free engine comes in.
 const PART_OF = { pixal3d: '3d', trellis: '3d', views: '3d', skintokens: 'rig', video: 'video', pictures: 'pictures', kimodo: 'motion', llama: 'motion' };
 const NO_COMFY = ['rig', 'motion']; // engine parts that do not run in ComfyUI
@@ -196,7 +196,8 @@ function studioMain() {
   // The Export step is done once the model on screen has been exported; a newly opened model starts over.
   let exportedModel = null;
   const exportedNow = () => { if (exportedModel !== viewer.model) exportedModel = null; return !!exportedModel; };
-  let engines = null, balanceInfo = null;
+  let engines = null;
+  const balances = {};
   let thumbId = null, thumbSvg = null, thumbKey = '', thumbTimer = null; // the model's small picture for the pane in the Claude app
   let suggestions = DEFAULT_SUGGEST, suggestNote = '';
   let tbMode = store.get('tbmode', 'dock');
@@ -227,8 +228,8 @@ function studioMain() {
   // ---------- state ----------
   const fullState = () => ({
     ...ui, v: viewer.snapshot(), images, suggestions, suggestNote, exports: exportsList, exported: exportedNow(), busy,
-    engines, balance: balanceInfo, fx: fxc.view(), pipe: pipe.view(), picJob, motionJob, copyTo: settings.copy_to,
-    tripoRig: !!(pipe.tripo && pipe.tripo.rig && pipe.tripo.modelName === viewer.modelName),
+    engines, balances, fx: fxc.view(), pipe: pipe.view(), picJob, motionJob, copyTo: settings.copy_to,
+    cloudRig: pipe.cloudAsset?.rig ? pipe.cloudAsset.engine : null,
   });
   const publicState = () => {
     const v = viewer.snapshot();
@@ -287,7 +288,7 @@ function studioMain() {
     const s = fullState(), v = s.v, m = v.model, done = doneSteps(s);
     morph($('pipe'), STEPS.map(([k, l], i) => `${i ? '<span class="sep"></span>' : ''}<button class="chip${ui.tab === k ? ' on' : ''}${done[k] ? ' done' : ''}" data-tab="${k}" title="${l}: ${done[k] ? 'done' : 'step ' + (i + 1)}"><b data-key="${done[k] ? 'done' : 'n'}">${done[k] ? icon('check', 11) : i + 1}</b>${l}</button>`).join('')
       + `<span class="sep wide"></span><button class="chip fxchip${ui.tab === 'fx' ? ' on' : ''}" data-tab="fx" title="Skill effects"><b>${icon('sparkle', 11)}</b>Effects</button>`);
-    $('engine').textContent = pipe.running ? 'Pipeline running…' : setupRun() ? 'Setting up the free engines…' : ui.engine === 'tripo' ? (engines && engines.tripo && engines.tripo.key ? 'Engine: Tripo (paid)' : 'Engine: Tripo (no key yet)') : localOk(ui.engine) ? `Engine: ${ENGINE_NAMES[ui.engine]} (free, this PC)` : engines ? `${ENGINE_NAMES[ui.engine]} is not set up yet` : '';
+    $('engine').textContent = pipe.running ? 'Pipeline running…' : setupRun() ? 'Setting up the free engines…' : isCloud(ui.engine) ? `Engine: ${CLOUD_NAMES[ui.engine]} (${engines?.[ui.engine]?.key ? 'paid' : 'no key yet'})` : localOk(ui.engine) ? `Engine: ${ENGINE_NAMES[ui.engine]} (free, this PC)` : engines ? `${ENGINE_NAMES[ui.engine]} is not set up yet` : '';
     $('undoBtn').disabled = !v.undo;
     $('undoBtn').title = v.undo ? `Undo ${v.undo.toLowerCase()} (Ctrl+Z)` : 'Nothing to undo';
     $('redoBtn').disabled = !v.redo;
@@ -541,7 +542,7 @@ function studioMain() {
     try { engines = await engineStatus(); } catch { engines = null; }
     // On a Mac or Linux the free engines cannot run (the server says so): the choices that work there are picked.
     if (engines && engines.local && engines.local.can_install === false) {
-      ui.engine = 'tripo';
+      if (LOCAL_MODELS.includes(ui.engine)) ui.engine = 'tripo';
       if (ui.rigEngine === 'skintokens') ui.rigEngine = 'mixamo';
     }
     clearTimeout(setupTimer);
@@ -556,7 +557,8 @@ function studioMain() {
     if (!engines) return null;
     const l = local() || {};
     return {
-      model: ui.engine, rig: ui.rigEngine, tripo: { key: !!(engines.tripo && engines.tripo.key) },
+      model: ui.engine, rig: ui.rigEngine,
+      ...Object.fromEntries(Object.keys(CLOUD_NAMES).map(e => [e, { key: !!engines[e]?.key }])),
       free: Object.fromEntries(Object.keys(PART_OF).map(k => [k, !!(l[k] && l[k].installed)])),
       setup: setupRun() ? (l.setup || []).filter(x => x.fresh).map(x => ({ parts: x.parts, state: x.state, gb: [+(x.done / 1e9).toFixed(1), +(x.total / 1e9).toFixed(1)] })) : null,
     };
@@ -593,10 +595,11 @@ function studioMain() {
     if (setupRun()) throw new Error(`${what} is still being set up. Progress shows in the toolbox.`);
     throw new Error(`${what} is not set up yet. Set it up in the toolbox (a free download), or ask Claude in chat.`);
   }
-  async function checkBalance() {
-    balanceInfo = await engineBalance();
+  async function checkBalance(engine = isCloud(ui.engine) ? ui.engine : 'tripo') {
+    if (!isCloud(engine)) throw new Error('Balance engine: tripo or meshy.');
+    balances[engine] = await engineBalance(engine);
     render();
-    return balanceInfo;
+    return balances[engine];
   }
   async function copyOut(path, dir) {
     const r = await fetch('/api/copy-out', { method: 'POST', headers: { 'X-Studio': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ path, dir }) });
@@ -632,9 +635,8 @@ function studioMain() {
     if (!images.one.path) throw new Error('The picture is still uploading. Try again in a moment.');
     return { name, images: [{ url: images.one.url, local: images.one.path, name: images.one.name }] };
   }
-  function tripoReady() {
-    if (!engines || !engines.tripo || !engines.tripo.key) throw new Error('Add your Tripo API key first: Model tab, under Engine.');
-    return engines.tripo.prices || { generate: 0.3, rig: 0.25, animation: 0.1 };
+  function cloudReady(engine) {
+    if (!engines?.[engine]?.key) throw new Error(`Add your ${CLOUD_NAMES[engine]} API key first: Model tab, Engine: ${CLOUD_NAMES[engine]}.`);
   }
   function startPipeline(spec) {
     if (pipe.running) throw new Error('The pipeline is already running.');
@@ -645,26 +647,28 @@ function studioMain() {
   function localKey(job) { return ui.engine === 'pixal3d' && job.views && Object.keys(job.views).length > 1 ? 'views' : ui.engine; }
   function doAuto(approved, anims) {
     const job = currentJob();
-    if (ui.engine === 'tripo' || ui.rigEngine === 'tripo') tripoReady();
-    if (ui.engine !== 'tripo') needLocal(localKey(job), ENGINE_NAMES[ui.engine]);
+    if (isCloud(ui.engine)) cloudReady(ui.engine);
+    else needLocal(localKey(job), ENGINE_NAMES[ui.engine]);
+    if (isCloud(ui.rigEngine)) cloudReady(ui.rigEngine);
     if (ui.rigEngine === 'skintokens') needLocal('skintokens', 'SkinTokens');
     const steps = { model: true, rig: true, animate: anims || undefined, export: [ui.format === 'usdz' ? 'glb' : ui.format] };
-    if (estimate(engines && engines.tripo && engines.tripo.prices, 1, normalizeSteps(steps), { model: ui.engine, rig: ui.rigEngine }) > 0 && !approved) throw new Error('Confirm the price first.');
+    if (Object.keys(estimate(engines, 1, normalizeSteps(steps), { model: ui.engine, rig: ui.rigEngine })).length && !approved) throw new Error('Confirm the price first.');
     return startPipeline({ jobs: [job], steps, engine: ui.engine, rigEngine: ui.rigEngine, detail: ui.quality });
   }
-  function doTripoAnimate(names, approved) {
-    tripoReady();
+  function doCloudAnimate(engine, names, approved) {
+    if (!engine || pipe.cloudAsset?.engine !== engine || !pipe.cloudAsset.rig) throw new Error('Load a model rigged by this engine first.');
+    cloudReady(engine);
     if (!approved) throw new Error('Confirm the price first.');
     if (!names || !names.length) throw new Error('Pick at least one animation.');
-    return startPipeline({ jobs: [{ current: true, name: viewer.modelName }], steps: { model: false, rig: false, animate: names, export: false }, engine: 'tripo', rigEngine: 'tripo' });
+    return startPipeline({ jobs: [{ current: true, name: viewer.modelName }], steps: { model: false, rig: false, animate: names, export: false }, engine, rigEngine: engine });
   }
 
   function doGenerate(approved) {
     const have = ui.source === 'four' ? SLOT_ORDER.filter(k => images[k]) : (images.one ? ['one'] : []);
     if (!have.length) throw new Error(ui.source === 'four' ? 'Add the pictures first (at least the front).' : 'Add a picture first: click the box or drop one on the 3D view.');
     const job = currentJob();
-    if (ui.engine === 'tripo') {
-      tripoReady();
+    if (isCloud(ui.engine)) {
+      cloudReady(ui.engine);
       if (!approved) throw new Error('Confirm the price first.');
     } else needLocal(localKey(job), ENGINE_NAMES[ui.engine]);
     return startPipeline({ jobs: [job], steps: { model: true, rig: false, animate: false, export: false }, engine: ui.engine, detail: ui.quality });
@@ -672,10 +676,10 @@ function studioMain() {
   function doRig(approved) {
     const st = viewer.stats();
     if (!st) throw new Error('Load or generate a model first.');
-    if (ui.rigEngine === 'tripo') {
-      tripoReady();
+    if (isCloud(ui.rigEngine)) {
+      cloudReady(ui.rigEngine);
       if (!approved) throw new Error('Confirm the price first.');
-      return startPipeline({ jobs: [{ current: true, name: viewer.modelName }], steps: { model: false, rig: true, animate: false, export: false }, engine: 'tripo', rigEngine: 'tripo' });
+      return startPipeline({ jobs: [{ current: true, name: viewer.modelName }], steps: { model: false, rig: true, animate: false, export: false }, engine: ui.engine, rigEngine: ui.rigEngine });
     }
     if (ui.rigEngine === 'mixamo') {
       window.open('https://www.mixamo.com/', '_blank', 'noopener');
@@ -815,11 +819,11 @@ function studioMain() {
         case 'clearImage': { const n = { ...images }; delete n[a.slot]; images = n; break; }
         case 'generate': doGenerate(a.approved); break;
         case 'auto': doAuto(a.approved, a.names); break;
-        case 'tripoAnimate': doTripoAnimate(a.names, a.approved); break;
+        case 'cloudAnimate': doCloudAnimate(a.engine, a.names, a.approved); break;
         case 'pipeStop': pipe.stop(); break;
         case 'pipeClear': pipe.clear(); break;
         case 'engineRefresh': await refreshEngines(); break;
-        case 'engineBalance': await checkBalance(); break;
+        case 'engineBalance': await checkBalance(a.engine); break;
         case 'engineSetup': await startSetup(a.parts); break;
         case 'copyTo': await saveSettings({ copy_to: a.dir || '' }); toast(a.dir ? `Finished exports will also be copied to ${settings.copy_to}` : 'Exports stay in the studio\'s exports folder only.'); break;
         case 'makePicture': await makePicture(a.prompt, a.slot); break;
@@ -1127,13 +1131,17 @@ function studioMain() {
     rig: a => doRig(a.approved === true),
     engine_status: async () => {
       await refreshEngines();
-      const t = engines && engines.tripo, l = local() || {};
+      const l = local() || {};
       const parts = l.parts ? Object.fromEntries(Object.entries(l.parts).map(([k, x]) => [k, `${x.title}: ${x.gb} GB, ${x.licence}`])) : null;
       return {
-        ...engineSummary(), tripo: t ? { key: !!t.key, prices: t.prices, animations: t.presets } : null,
+        ...engineSummary(),
+        ...Object.fromEntries(Object.keys(CLOUD_NAMES).map(e => {
+          const t = engines?.[e];
+          return [e, t ? { key: !!t.key, prices: t.prices, animations: t.presets } : null];
+        })),
         downloads: parts, comfyui_download_gb: l.comfy && !l.comfy.installed ? l.comfy_gb : 0, folder: l.dir || null,
-        graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo makes models and bones on any computer.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo makes models and bones on any PC.` : undefined,
-        note: l.can_install === false ? "The free engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer. Models and bones come from the person's own files, from Mixamo (a free website), or from Tripo, the paid cloud choice with the person's own key; never type a key yourself. Animations, creature motions, effect sheets from presets and exports all work here." : "Free engines run on this PC: pixal3d (one picture, or several views of one thing), trellis (one picture), skintokens (bones), wan (effect videos), kimodo (motions from words; it needs llama too). Tripo is the paid cloud choice with the person's own key; never type a key yourself. A free engine that is not set up needs engine_setup, and only after the person said yes to its size and licence.",
+        graphics_card: l.can_install === false ? `${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Do not offer or start a download. The rest of the studio works on this computer, and Tripo and Meshy make models and bones in the cloud.` : l.gpu ? `${l.gpu.name}, ${Math.round(l.gpu.mb / 1024)} GB` : l.gpu === null ? `${l.gpu_note || 'No NVIDIA graphics card was found on this PC, and the free engines need one.'} Say so before any download, and do not start one for a card that is not NVIDIA. The rest of the studio works on any card, and Tripo and Meshy make models and bones in the cloud.` : undefined,
+        note: l.can_install === false ? "The free engines (pixal3d, trellis, skintokens, wan, kimodo) cannot run on this computer. Models and bones come from the person's own files, from Mixamo (a free website), or from Tripo or Meshy, paid cloud choices with the person's own key; never type a key yourself. Animations, creature motions, effect sheets from presets and exports all work here." : "Free engines run on this PC: pixal3d (one picture, or several views of one thing), trellis (one picture), skintokens (bones), wan (effect videos), kimodo (motions from words; it needs llama too). Tripo and Meshy are paid cloud choices with the person's own key; never type a key yourself. A free engine that is not set up needs engine_setup, and only after the person said yes to its size and licence.",
       };
     },
     make_picture: a => makePicture(a.prompt, a.slot),
@@ -1149,8 +1157,8 @@ function studioMain() {
     },
     copy_folder: async a => (a.dir === undefined ? loadSettings() : saveSettings({ copy_to: a.dir || '' })),
     set_engine: a => {
-      if (a.model) { if (!ENGINE_NAMES[a.model]) throw new Error('model: pixal3d, trellis or tripo'); ui.engine = a.model; }
-      if (a.rig) { if (!RIG_NAMES[a.rig]) throw new Error('rig: skintokens, mixamo or tripo'); ui.rigEngine = a.rig; }
+      if (a.model) { if (!Object.hasOwn(ENGINE_NAMES, a.model)) throw new Error('model: pixal3d, trellis, tripo or meshy'); ui.engine = a.model; }
+      if (a.rig) { if (!Object.hasOwn(RIG_NAMES, a.rig)) throw new Error('rig: skintokens, mixamo, tripo or meshy'); ui.rigEngine = a.rig; }
       if (a.detail) { if (!['draft', 'standard', 'high'].includes(a.detail)) throw new Error('detail: draft, standard or high'); ui.quality = a.detail; }
       saveUi();
       return { model: ui.engine, rig: ui.rigEngine, detail: ui.quality };
@@ -1159,7 +1167,7 @@ function studioMain() {
       await refreshEngines();
       const l = local();
       if (!l) throw new Error('The studio server could not read the engines.');
-      if (l.can_install === false) throw new Error(`${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Nothing can be downloaded on this computer: tell the person, and offer Tripo (paid) or their own model files instead.`);
+      if (l.can_install === false) throw new Error(`${l.gpu_note || 'The free engines only run on a Windows PC with an NVIDIA graphics card.'} Nothing can be downloaded on this computer: tell the person, and offer Tripo or Meshy (paid) or their own model files instead.`);
       const parts = [...new Set((Array.isArray(a.parts) ? a.parts : [a.parts]).map(x => String(x || '').toLowerCase()))].filter(k => l.parts[k]);
       if (!parts.length) throw new Error('parts: any of ' + Object.keys(l.parts).join(', '));
       const comfy = l.comfy && !l.comfy.installed && parts.some(k => !NO_COMFY.includes(k));
@@ -1172,30 +1180,28 @@ function studioMain() {
       if (a.approved !== true) throw Object.assign(new Error(`This downloads about ${gb.toFixed(1)} GB into ${l.dir}: ${what}${comfy ? `, plus ComfyUI (${l.comfy_gb} GB, GPL-3.0) to run them` : ''}. Ask the person first; on a yes, call again with approved: true.${gated}${card}`), { quiet: true });
       return startSetup(parts);
     },
-    balance: () => checkBalance(),
+    balance: a => checkBalance(a.engine),
     pipeline: async a => {
       const jobs = Array.isArray(a.jobs) ? a.jobs : [];
       if (!jobs.length) throw new Error('Give jobs: [{name, images: [path]}] or [{name, views: {front, back, left, right}}], or images: [paths] for one model each.');
       await refreshEngines();
       const steps = normalizeSteps(a.steps);
       const eng = { model: a.engine || ui.engine, rig: a.rig_engine || ui.rigEngine };
-      if (!ENGINE_NAMES[eng.model]) throw new Error('engine: pixal3d, trellis or tripo');
-      if (!RIG_NAMES[eng.rig]) throw new Error('rig_engine: skintokens, mixamo or tripo');
+      if (!Object.hasOwn(ENGINE_NAMES, eng.model)) throw new Error('engine: pixal3d, trellis, tripo or meshy');
+      if (!Object.hasOwn(RIG_NAMES, eng.rig)) throw new Error('rig_engine: skintokens, mixamo, tripo or meshy');
       showImages(jobs[0]);
-      const hasKey = !!(engines && engines.tripo && engines.tripo.key);
-      if (((steps.model && eng.model === 'tripo') || (steps.rig && eng.rig === 'tripo')) && !hasKey) {
-        throw new Error('Tripo has no API key yet, so the pictures are waiting in the Model tab. The person can paste their own key there (Engine: Tripo), or use the free engines: engine pixal3d and rig_engine skintokens.');
-      }
+      if (steps.model && isCloud(eng.model)) cloudReady(eng.model);
+      if ((steps.rig || steps.animate.length) && isCloud(eng.rig)) cloudReady(eng.rig);
       if (steps.model && LOCAL_MODELS.includes(eng.model)) for (const j of jobs) needLocal(eng.model === 'pixal3d' && j.views && Object.keys(j.views).length > 1 ? 'views' : eng.model, ENGINE_NAMES[eng.model]);
       if (steps.rig && eng.rig === 'skintokens') needLocal('skintokens', 'SkinTokens');
-      const cost = estimate(engines && engines.tripo && engines.tripo.prices, jobs.length, steps, eng);
-      const paid = [steps.model && eng.model === 'tripo' && 'model', steps.rig && eng.rig === 'tripo' && 'bones', eng.rig === 'tripo' && steps.animate.length && steps.animate.length + ' animations'].filter(Boolean).join(', ');
-      if (cost > 0 && a.approved !== true) throw new Error(`This uses about $${cost.toFixed(2)} of the person's Tripo credit for ${jobs.length} model${jobs.length > 1 ? 's' : ''} (${paid}). Ask them first; on a yes, call again with approved: true.`);
+      const costs = estimate(engines, jobs.length, steps, eng);
+      const cost = describeCost(costs);
+      if (cost && a.approved !== true) throw new Error(`This uses about ${cost} for ${jobs.length} model${jobs.length > 1 ? 's' : ''}. Ask the person first; on a yes, call again with approved: true.`);
       if (pipe.running) throw new Error('A pipeline is already running. Check it with pipeline_status, or stop it with pipeline_stop.');
       ui.engine = eng.model; ui.rigEngine = eng.rig; saveUi();
       pipe.run({ jobs, steps, engine: eng.model, rigEngine: eng.rig, detail: a.detail || ui.quality, out: a.out || settings.copy_to || null }).catch(e => toast(e.message || String(e), { kind: 'err' }));
       await sleep(400);
-      return { started: true, models: jobs.length, steps, engine: eng.model, rig_engine: eng.rig, estimate: cost, note: cost ? 'It runs in the 3D window (a few minutes per model). Check with pipeline_status.' : 'Free: it runs on this PC (about a minute per model, longer for the first). Check with pipeline_status.' };
+      return { started: true, models: jobs.length, steps, engine: eng.model, rig_engine: eng.rig, estimate: costs.tripo || 0, ...(costs.meshy ? { meshy_credits: costs.meshy } : {}), note: cost ? 'It runs in the 3D window (a few minutes per model). Check with pipeline_status.' : 'Free: it runs on this PC (about a minute per model, longer for the first). Check with pipeline_status.' };
     },
     pipeline_status: () => pipe.summary() || { running: false, note: 'No pipeline has run yet.' },
     pipeline_stop: () => ({ stopping: pipe.stop() }),
